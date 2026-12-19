@@ -7,7 +7,8 @@
 // Rotas:
 //   GET  /vapid    -> { key }  chave pública pra inscrever o celular
 //   POST /sub      -> { room, k, sub, token }  guarda a inscrição (verificada no Firebase)
-//   POST /notify   -> { room, type: 'disq', item } | { room, type: 'minerva' }
+//   POST /notify   -> { room, type: 'disq', item } | { room, type: 'minerva' } | { room, type: 'poke', token } | { room, type: 'meet' }
+//   Cron (a cada 10 min): fecha votações com prazo vencido, lembra quem não votou e avisa do encontro na véspera.
 
 const DEFAULTS = {
   PROJECT_ID: 'votai1',
@@ -30,8 +31,11 @@ const THEMES = {
 const joinNames = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' e ' + a.at(-1) : (a[0] || '');
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cron(env).catch(e => console.log('cron erro', e && e.message)));
+  },
   async fetch(req, env) {
-    const cfg = { ...DEFAULTS, ...pick(env, Object.keys(DEFAULTS).concat(['FIRESTORE_BASE'])) };
+    const cfg = config(env);
     const origin = req.headers.get('Origin') || '';
     const allowed = cfg.ORIGINS.split(',').map(s => s.trim());
     const cors = {
@@ -51,6 +55,7 @@ export default {
         const v = await getVapid(env);
         return json({ key: v.publicKey });
       }
+      if (url.pathname === '/cron' && env.ALLOW_CRON_HTTP) return json(await cron(env)); // só em teste
       if (req.method !== 'POST') return json({ error: 'not found' }, 404);
       const body = await req.json().catch(() => ({}));
       const room = String(body.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -65,6 +70,7 @@ export default {
   },
 };
 
+function config(env) { return { ...DEFAULTS, ...pick(env, Object.keys(DEFAULTS).concat(['FIRESTORE_BASE', 'AUTH_BASE'])) }; }
 function pick(o, keys) { const r = {}; for (const k of keys) if (o && o[k]) r[k] = o[k]; return r; }
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -140,7 +146,122 @@ async function handleNotify(env, fs, cfg, room, body) {
     const sent = await pushTo(env, room, R.elig.slice(0, 100), { title: 'Voto de minerva: é com você!', body: text, tag: 'votai-minerva', url: link });
     return { ok: true, sent };
   }
+  if (body.type === 'poke') {
+    // só o host cutuca: o próprio Firestore confere o token dele
+    const token = String(body.token || '');
+    const uid = tokenUid(token);
+    const me = uid ? await fs.get(`rooms/${room}/uids/${uid}`, token) : null;
+    if (!me || me.k !== R.hostK) throw httpErr(403, 'só o host pode cutucar');
+    if (R.status !== 'voting') return { ok: true, skipped: 'sem votação aberta' };
+    const pkey = `n:p:${room}`;
+    if (await env.KV.get(pkey)) return { ok: true, skipped: 'aguarde' };
+    await env.KV.put(pkey, '1', { expirationTtl: 300 });
+    const missing = await notVoted(fs, room, R);
+    const sent = await pushTo(env, room, missing, { title: `👀 Falta você votar!`, body: `Sala "${R.name}": a galera está esperando seu voto.`, tag: 'votai-poke', url: link });
+    return { ok: true, sent, missing: missing.length };
+  }
+
+  if (body.type === 'meet') {
+    const at = R.meet && R.meet.at ? Date.parse(R.meet.at) : NaN;
+    if (!R.winner || isNaN(at)) return { ok: true, skipped: 'sem encontro' };
+    const mkey = `n:e:${room}:${at}`;
+    if (await env.KV.get(mkey)) return { ok: true, skipped: 'já enviado' };
+    await env.KV.put(mkey, '1', { expirationTtl: 30 * DAY });
+    const title = (await fs.get(`rooms/${room}/items/${R.winner}`))?.title || 'o escolhido';
+    const all = await members(fs, room);
+    const sent = await pushTo(env, room, all, { title: '📅 Encontro marcado!', body: `${title}: ${fmtWhen(at)}${R.meet.place ? ' · ' + R.meet.place : ''}`, tag: 'votai-meet', url: link });
+    return { ok: true, sent };
+  }
   throw httpErr(400, 'tipo inválido');
+}
+
+function fmtWhen(ms) {
+  try { return new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  catch { return new Date(ms).toISOString(); }
+}
+async function members(fs, room) {
+  const docs = await fs.list(`rooms/${room}/nicks`);
+  return docs.map(d => d.id);
+}
+async function notVoted(fs, room, R) {
+  const elig = Array.isArray(R.elig) ? R.elig : await members(fs, room);
+  const voted = await fs.list(`rooms/${room}/voted`);
+  const done = new Set(voted.filter(d => d.data.r === R.round).map(d => d.id));
+  return elig.filter(k => !done.has(k));
+}
+
+/* ---------------- cron ---------------- */
+async function cron(env) {
+  const cfg = config(env);
+  const fs = firestore(cfg);
+  const now = Date.now();
+  const out = { closed: 0, reminded: 0, meet: 0 };
+  // 1) votações abertas com prazo
+  const voting = await fs.query('rooms', 'status', 'voting');
+  for (const d of voting) {
+    const R = d.data, room = d.id;
+    const dl = R.deadline ? Date.parse(R.deadline) : NaN;
+    if (isNaN(dl)) continue;
+    const link = `${cfg.SITE}?sala=${room}`;
+    if (now > dl + 5000) {
+      const token = await anonToken(env, cfg);
+      const ok = await fs.patch(`rooms/${room}`, { status: { stringValue: 'tally' } }, ['status'], token);
+      if (ok) {
+        out.closed++;
+        const key = `n:c:${room}:${R.round}`;
+        if (!(await env.KV.get(key))) {
+          await env.KV.put(key, '1', { expirationTtl: 7 * DAY });
+          await pushTo(env, room, [R.hostK], { title: '⏰ O prazo da votação acabou', body: `Sala "${R.name}": abra o Votaí pra apurar e mostrar o resultado.`, tag: 'votai-prazo', url: link });
+        }
+      }
+    } else if (dl - now <= 3 * 3600e3) {
+      const key = `n:r:${room}:${R.round}:${dl}`;
+      if (await env.KV.get(key)) continue;
+      await env.KV.put(key, '1', { expirationTtl: 7 * DAY });
+      const missing = await notVoted(fs, room, R);
+      const mins = Math.max(1, Math.round((dl - now) / 60000));
+      const left = mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ' ' + (mins % 60) + 'min' : ''}` : `${mins} min`;
+      out.reminded += await pushTo(env, room, missing, { title: `⏰ Faltam ${left} pra votação fechar`, body: `Sala "${R.name}": você ainda não votou.`, tag: 'votai-prazo', url: link });
+    }
+  }
+  // 2) encontros nas próximas 24h (lembrete na véspera)
+  const done = await fs.query('rooms', 'status', 'done');
+  for (const d of done) {
+    const R = d.data, room = d.id;
+    const at = R.meet && R.meet.at ? Date.parse(R.meet.at) : NaN;
+    if (isNaN(at) || at < now || at - now > 24 * 3600e3) continue;
+    const key = `n:m24:${room}:${at}`;
+    if (await env.KV.get(key)) continue;
+    await env.KV.put(key, '1', { expirationTtl: 3 * DAY });
+    const title = R.winner ? ((await fs.get(`rooms/${room}/items/${R.winner}`))?.title || '') : '';
+    out.meet += await pushTo(env, room, await members(fs, room), { title: '📅 O encontro é amanhã (ou hoje)!', body: `${title ? title + ': ' : ''}${fmtWhen(at)}${R.meet.place ? ' · ' + R.meet.place : ''}`, tag: 'votai-meet', url: `${cfg.SITE}?sala=${room}` });
+  }
+  return out;
+}
+
+// usuário anônimo do próprio servidor (pra fechar votação com prazo vencido; as regras exigem estar logado)
+async function anonToken(env, cfg) {
+  const authBase = cfg.AUTH_BASE || 'https://identitytoolkit.googleapis.com';
+  const stsBase = cfg.AUTH_BASE ? cfg.AUTH_BASE + '/securetoken.googleapis.com' : 'https://securetoken.googleapis.com';
+  const idtBase = cfg.AUTH_BASE ? cfg.AUTH_BASE + '/identitytoolkit.googleapis.com' : authBase;
+  const saved = await env.KV.get('anon', 'json');
+  if (saved && saved.idToken && saved.exp > Date.now() + 120e3) return saved.idToken;
+  let r;
+  if (saved && saved.refreshToken) {
+    r = await fetch(`${stsBase}/v1/token?key=${cfg.API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(saved.refreshToken)}` });
+    if (r.ok) {
+      const j = await r.json();
+      const v = { idToken: j.id_token, refreshToken: j.refresh_token, exp: Date.now() + Number(j.expires_in || 3600) * 1000 };
+      await env.KV.put('anon', JSON.stringify(v));
+      return v.idToken;
+    }
+  }
+  r = await fetch(`${idtBase}/v1/accounts:signUp?key=${cfg.API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true }) });
+  if (!r.ok) throw httpErr(502, 'login anônimo falhou ' + r.status);
+  const j = await r.json();
+  const v = { idToken: j.idToken, refreshToken: j.refreshToken, exp: Date.now() + Number(j.expiresIn || 3600) * 1000 };
+  await env.KV.put('anon', JSON.stringify(v));
+  return v.idToken;
 }
 
 async function pushTo(env, room, ks, payload) {
@@ -178,6 +299,33 @@ function firestore(cfg) {
       if (!res.ok) throw httpErr(502, `firestore ${res.status}`);
       const doc = await res.json();
       return decodeFields(doc.fields || {});
+    },
+    async list(path) {
+      const out = []; let pageToken = '';
+      for (let i = 0; i < 5; i++) {
+        const res = await fetch(`${base}/${path}?pageSize=300&key=${encodeURIComponent(cfg.API_KEY)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`);
+        if (!res.ok) break;
+        const j = await res.json();
+        for (const d of j.documents || []) out.push({ id: d.name.split('/').pop(), data: decodeFields(d.fields || {}) });
+        if (!j.nextPageToken) break; pageToken = j.nextPageToken;
+      }
+      return out;
+    },
+    async query(collection, field, value) {
+      const res = await fetch(`${base}:runQuery?key=${encodeURIComponent(cfg.API_KEY)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } }, limit: 300 } }),
+      });
+      if (!res.ok) throw httpErr(502, `firestore query ${res.status}`);
+      const rows = await res.json();
+      return rows.filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), data: decodeFields(r.document.fields || {}) }));
+    },
+    async patch(path, fields, mask, token) {
+      const qs = mask.map(m => `updateMask.fieldPaths=${encodeURIComponent(m)}`).join('&');
+      const res = await fetch(`${base}/${path}?${qs}&currentDocument.exists=true&key=${encodeURIComponent(cfg.API_KEY)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ fields }),
+      });
+      return res.ok;
     },
   };
 }
