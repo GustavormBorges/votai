@@ -11,6 +11,7 @@ rules_version = '2';
 //  - voted/{k}   só "já votou na rodada N" (pra contar quantos votaram)
 //  - reads/{k}   indicações que a pessoa marcou como "já li" (público)
 //  - disq/{id}   indicação desclassificada pelo host (pra avisar quem indicou)
+//  - shelf/{id}  estante do clube: vencedores das sessões anteriores
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -19,7 +20,19 @@ service cloud.firestore {
       function signed() { return request.auth != null; }
       function str(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
       function themes() { return ['livros', 'filmes', 'series', 'jogos', 'musicas', 'comida', 'viagem', 'geral']; }
-      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at']; }
+      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at', 'mode', 'vmode', 'deadline', 'meet']; }
+      function modes() { return ['single', 'multi', 'rank']; }
+      // capas só de fontes conhecidas
+      function coverOk(v) {
+        return v == '' || (v is string && v.size() <= 500
+          && v.matches('^https://(books[.]google[.]com|books[.]googleusercontent[.]com|covers[.]openlibrary[.]org|upload[.]wikimedia[.]org|is[0-9]+-ssl[.]mzstatic[.]com)/[^ "<>]+$'));
+      }
+      function extrasOk(d) {
+        return d.get('mode', 'single') in modes()
+          && d.get('vmode', 'single') in modes()
+          && (d.get('deadline', null) == null || d.get('deadline', null) is timestamp)
+          && (d.get('meet', null) == null || (d.meet is map && d.meet.keys().hasOnly(['at', 'place']) && d.meet.at is timestamp && str(d.meet.place, 0, 120)));
+      }
 
       function roomPath() { return /databases/$(database)/documents/rooms/$(c); }
       function nickPath(k) { return /databases/$(database)/documents/rooms/$(c)/nicks/$(k); }
@@ -43,6 +56,7 @@ service cloud.firestore {
         && request.resource.data.theme in themes()
         && request.resource.data.status == 'lobby'
         && request.resource.data.round == 0
+        && extrasOk(request.resource.data)
         && request.resource.data.hostK is string
         && getAfter(nickPath(request.resource.data.hostK)).data.uid == request.auth.uid;
       allow update: if owns(resource.data.hostK)
@@ -54,7 +68,15 @@ service cloud.firestore {
         && request.resource.data.round is int
         && request.resource.data.round >= resource.data.round
         && request.resource.data.cands is list
-        && (request.resource.data.elig == null || request.resource.data.elig is list);
+        && (request.resource.data.elig == null || request.resource.data.elig is list)
+        && extrasOk(request.resource.data);
+      // prazo: quando passa a hora, qualquer pessoa logada (ou o servidor) pode fechar a votação
+      allow update: if signed()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && resource.data.status == 'voting'
+        && request.resource.data.status == 'tally'
+        && resource.data.get('deadline', null) != null
+        && request.time > resource.data.deadline;
 
       // ---------- apelidos ----------
       match /nicks/{k} {
@@ -107,9 +129,12 @@ service cloud.firestore {
       // ---------- indicações ----------
       match /items/{id} {
         function validItem() {
-          return request.resource.data.keys().hasOnly(['title', 'note', 'at'])
-            && str(request.resource.data.title, 1, 120)
-            && str(request.resource.data.note, 0, 120);
+          let d = request.resource.data;
+          return d.keys().hasOnly(['title', 'note', 'at', 'cover', 'desc'])
+            && str(d.title, 1, 120)
+            && str(d.note, 0, 120)
+            && coverOk(d.get('cover', ''))
+            && str(d.get('desc', ''), 0, 2000);
         }
         allow read: if true;
         allow create: if isMember()
@@ -119,7 +144,7 @@ service cloud.firestore {
         allow update: if isMember()
           && room().status == 'lobby'
           && validItem()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note', 'cover', 'desc'])
           && get(secretPath(myK())).data.item == id;
         // o host pode remover uma indicação (moderação) ou limpar tudo numa sessão nova
         allow delete: if owns(room().hostK) && getAfter(roomPath()).data.status == 'lobby';
@@ -169,18 +194,41 @@ service cloud.firestore {
           && request.resource.data.why in ['lido', 'host'];
       }
 
+      // estante do clube (vencedores). Só o host grava, ao encerrar a sessão.
+      match /shelf/{id} {
+        allow read: if true;
+        allow create: if owns(room().hostK)
+          && getAfter(roomPath()).data.status == 'done'
+          && request.resource.data.keys().hasOnly(['title', 'note', 'cover', 'desc', 'method', 'at'])
+          && str(request.resource.data.title, 1, 120)
+          && str(request.resource.data.note, 0, 120)
+          && coverOk(request.resource.data.cover)
+          && str(request.resource.data.desc, 0, 2000)
+          && str(request.resource.data.method, 0, 20);
+        allow delete: if owns(room().hostK);
+      }
+
       // ---------- votos ----------
+      // vmode 'single': { item, r }   |   'multi' (até 3) e 'rank' (top 3 em ordem): { items: [...], r }
+      function notOwn(k, list) { return !exists(secretPath(k)) || !(get(secretPath(k)).data.item in list); }
+      function validBallot(k) {
+        let d = request.resource.data;
+        let R = room();
+        let vm = R.get('vmode', 'single');
+        return d.r == R.round
+          && (R.elig == null || k in R.elig)
+          && ((vm == 'single' && d.keys().hasOnly(['item', 'r']) && d.item is string && d.item in R.cands && notOwn(k, [d.item]))
+            || (vm in ['multi', 'rank'] && d.keys().hasOnly(['items', 'r']) && d.items is list
+              && d.items.size() >= 1 && d.items.size() <= 3
+              && d.items.toSet().size() == d.items.size()
+              && R.cands.hasAll(d.items)
+              && notOwn(k, d.items)));
+      }
       match /ballots/{k} {
         allow get: if owns(k);
         allow list: if owns(room().hostK) && room().status in ['tally', 'result', 'done'];
-        allow create, update: if owns(k)
-          && room().status == 'voting'
-          && request.resource.data.keys().hasOnly(['item', 'r'])
-          && request.resource.data.r == room().round
-          && request.resource.data.item is string
-          && request.resource.data.item in room().cands
-          && (room().elig == null || k in room().elig)
-          && (!exists(secretPath(k)) || get(secretPath(k)).data.item != request.resource.data.item);
+        allow create, update: if owns(k) && room().status == 'voting' && validBallot(k);
+        allow delete: if owns(k) && room().status == 'voting';
       }
 
       match /voted/{k} {
@@ -190,6 +238,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['r'])
           && request.resource.data.r == room().round
           && getAfter(ballotPath(k)).data.r == room().round;
+        allow delete: if owns(k) && room().status == 'voting';
       }
     }
   }
