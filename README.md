@@ -53,7 +53,7 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
 - **Notificações:** aviso na tela, vibração e bipe. Quem ativar recebe também a notificação do sistema, **mesmo com o app fechado**, via Web Push. No iPhone, só com o app instalado.
 - **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado.
-- **Moderação:** o host pode remover indicações e trocar o nome e o tema da sala.
+- **Moderação:** o host pode remover indicações, trocar o nome, o tema e o modo de votação, e **apagar a sala** (com confirmação dupla). Apagar remove tudo: indicações, votos, estante, apelidos e PINs.
 
 ## Privacidade
 

@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=9';
+import * as CFG from './config.js?v=10';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -141,6 +141,10 @@ function addRecent(code, name, theme) {
   } catch {}
 }
 
+function removeRecent(code) {
+  try { localStorage.setItem('votai:recent', JSON.stringify(getRecent().filter(r => r.code !== code))); } catch {}
+}
+
 /* ================= rotas ================= */
 function currentCode() { return (new URLSearchParams(location.search).get('sala') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
 function linkFor(code) { const u = new URL(location.href); u.search = ''; u.hash = ''; if (EMU) u.searchParams.set('emu', '1'); if (code) u.searchParams.set('sala', code); return u.toString(); }
@@ -218,7 +222,7 @@ async function enterRoom(code) {
   try {
     const rs = await getDoc(rref());
     if (my !== S.nav) return;
-    if (!rs.exists()) return renderHome(`Não achei a sala ${code}. Confere o código?`);
+    if (!rs.exists()) { removeRecent(code); return renderHome(`Não achei a sala ${code}. Confere o código?`); }
     S.room = rs.data(); applyTheme(S.room.theme);
     const k = await myMembership();
     if (my !== S.nav) return;
@@ -400,7 +404,10 @@ function put(id, sig, fn) {
   const el = document.getElementById(id); if (!el) return;
   const s = typeof sig === 'string' ? sig : JSON.stringify(sig);
   if (el.dataset.sig === s) return;
+  // mantém abertos os <details data-k> que a pessoa abriu (sinopse, configurações, zona de perigo…)
+  const open = new Set([...el.querySelectorAll('details[data-k][open]')].map(d => d.dataset.k));
   el.dataset.sig = s; el.innerHTML = fn();
+  if (open.size) el.querySelectorAll('details[data-k]').forEach(d => { if (open.has(d.dataset.k)) d.open = true; });
 }
 
 const isHost = () => S.room && S.room.hostK === S.myK;
@@ -423,7 +430,16 @@ function eligibleKeys() {
 function update() {
   if (!Object.values(S.ready).every(Boolean)) return;
   const R = S.room;
-  if (!R) { stopRoom(); return renderHome('Essa sala não existe mais.'); }
+  if (!R) { stopRoom(); removeRecent(S.code); history.replaceState({}, '', linkFor('')); return renderHome('Essa sala foi apagada pelo host.'); }
+  if (R.status === 'deleting') {
+    // o host está apagando: os apelidos somem antes da sala, então isso vem antes de checar o apelido
+    S.mounted = false;
+    applyTheme(R.theme);
+    if (!app.querySelector('.deleting-msg')) {
+      app.innerHTML = `<div class="boot deleting-msg"><div><div class="spin"></div><b>Apagando a sala…</b><p class="muted">O host está apagando “${esc(R.name)}”.</p></div></div>`;
+    }
+    return;
+  }
   const me = S.nicks.get(S.myK);
   if (!me || me.uid !== S.uid) {
     stopRoom();
@@ -458,8 +474,8 @@ function coverImg(url, cls = 'cov') {
   const u = cleanCover(url);
   return u ? `<img class="${cls}" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
 }
-function synHTML(desc) {
-  return desc ? `<details class="syn"><summary>Sinopse</summary><p>${esc(desc)}</p></details>` : '';
+function synHTML(desc, key = '') {
+  return desc ? `<details class="syn" data-k="syn-${esc(key)}"><summary>Sinopse</summary><p>${esc(desc)}</p></details>` : '';
 }
 function candHTML(id, it, i, opts = {}) {
   const h = hue(id + it.title);
@@ -468,7 +484,7 @@ function candHTML(id, it, i, opts = {}) {
   const hasCover = !!cleanCover(it.cover);
   const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted', hasCover && 'has-cover', opts.disabled && 'off'].filter(Boolean).join(' ');
   const inner = `<span class="art" data-i="${initial}" aria-hidden="true">${coverImg(it.cover)}</span>
-    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}${synHTML(it.desc)}</span>
+    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}${synHTML(it.desc, id)}</span>
     ${opts.rank ? `<span class="rk">${opts.rank}º</span>` : ''}
     ${opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : ''}
     ${opts.rm ? `<button class="x" data-act="rm" data-id="${esc(id)}" aria-label="Remover indicação">${ico('x', 18)}</button>` : ''}`;
@@ -1053,7 +1069,7 @@ function historyHTML(skipLast) {
   const rs = (S.room.rounds || []).filter(r => r.totals);
   const list = skipLast ? rs.slice(0, -1) : rs;
   if (!list.length) return '';
-  return `<details class="hist"><summary>Rodadas anteriores (${list.length})</summary>
+  return `<details class="hist" data-k="hist"><summary>Rodadas anteriores (${list.length})</summary>
     ${list.map((r, i) => `<h3 style="margin:14px 0 8px">${i + 1}. ${KIND_LABEL[r.kind] || 'Votação'}</h3>${resultsHTML(r)}`).join('')}</details>`;
 }
 function winnerCard(id, method) {
@@ -1066,7 +1082,7 @@ function winnerCard(id, method) {
   return `<div class="winner">${cov ? coverImg(cov, 'wcov') : `<div class="art-big">${ico(S.room.theme, 44)}</div>`}
     <div class="kick" style="margin-top:12px">${esc(how)}</div>
     <div class="w">${esc(titleOf(id))}</div>${it?.note ? `<div class="muted">${esc(it.note)}</div>` : ''}
-    ${it?.desc ? `<details class="syn" style="text-align:left;max-width:560px;margin:12px auto 0"><summary>Sinopse</summary><p>${esc(it.desc)}</p></details>` : ''}</div>`;
+    ${it?.desc ? `<details class="syn" data-k="wsyn" style="text-align:left;max-width:560px;margin:12px auto 0"><summary>Sinopse</summary><p>${esc(it.desc)}</p></details>` : ''}</div>`;
 }
 function resultView() {
   const R = S.room, rd = curRound(), t = TH();
@@ -1127,10 +1143,11 @@ function hostView() {
   const notVoted = R.status === 'voting' ? eligibleKeys().filter(k => S.voted.get(k) !== R.round).length : 0;
   const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals, R.mode, R.deadline?.toMillis?.(), notVoted > 0, !!PUSH];
   setTimeout(() => { const n = document.getElementById('poke-n'); if (n) n.textContent = notVoted; }, 0);
-  put('host', sig, () => {
+  put('host', sig, () => dangerHTML() + hostMainHTML());
+  function hostMainHTML() {
     const lbl = `<div class="lbl">${ico('crown', 14)} Controles do host</div>`;
     if (R.status === 'lobby') {
-      return `<details class="cfg box"><summary>Configurações da sala</summary>
+      return `<details class="cfg box" data-k="cfg"><summary>Configurações da sala</summary>
         <form class="stack" data-form="settings" autocomplete="off" style="margin-top:10px">
           <label>Nome da sala<input id="s-name" maxlength="60" value="${esc(R.name)}" required></label>
           <label>Tema<select id="s-theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${k === R.theme ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
@@ -1146,7 +1163,7 @@ function hostView() {
       return `<div class="hostbar">${lbl}
         ${PUSH && notVoted ? `<button class="btn soft block" data-act="poke">👀 Cutucar quem não votou (<span id="poke-n">${notVoted}</span>)</button>` : ''}
         <button class="btn block" data-act="close">Finalizar votação e ver resultado</button>
-        <details class="cfg"><summary class="small">${dl ? 'Mudar o prazo' : 'Colocar prazo'}</summary>
+        <details class="cfg" data-k="dl"><summary class="small">${dl ? 'Mudar o prazo' : 'Colocar prazo'}</summary>
           <div class="row" style="margin-top:6px">${deadlineSelect()}<button class="btn soft sm" data-act="set-deadline">Salvar prazo</button></div></details>
         <button class="btn ghost block sm" data-act="cancel">Cancelar votação</button></div>`;
     }
@@ -1162,7 +1179,12 @@ function hostView() {
       return `<div class="hostbar">${lbl}<button class="btn soft block" data-act="reset">Nova sessão nesta sala</button></div>`;
     }
     return '';
-  });
+  }
+}
+function dangerHTML() {
+  return `<details class="cfg box danger-zone" data-k="danger"><summary>⚠️ Zona de perigo</summary>
+    <p class="small muted" style="margin:6px 0 10px">Apagar a sala tira todo mundo dela e apaga indicações, votos, estante, apelidos e PINs. Não dá pra desfazer.</p>
+    <button class="btn danger block" data-act="delete-room">🗑️ Apagar sala</button></details>`;
 }
 
 /* ================= ações ================= */
@@ -1308,6 +1330,42 @@ function loadQR() {
   });
   return qrLib;
 }
+async function deleteRoom() {
+  const R = S.room, hostK = R.hostK;
+  if (!await ask('Apagar a sala?', `"${R.name}" (código ${S.code}) vai ser apagada pra todo mundo: indicações, votos, estante, apelidos e PINs. Não dá pra desfazer.`, 'Apagar', true)) return;
+  if (!await ask('Tem certeza mesmo?', 'Última chance: depois disso a sala some.', 'Sim, apagar a sala', true)) return;
+  const code = S.code;
+  await updateDoc(rref(), { status: 'deleting' });
+  const nicks = (await getDocs(rcol('nicks'))).docs.map(d => ({ k: d.id, uid: d.data().uid }));
+  const refs = [];
+  for (const col of ['items', 'disq', 'shelf', 'voted', 'reads']) {
+    try { (await getDocs(rcol(col))).forEach(d => refs.push(d.ref)); } catch {}
+  }
+  for (const { k, uid } of nicks) {
+    refs.push(rref('secret', k), rref('ballots', k));
+    if (k === hostK) continue; // os dados do host saem por último
+    refs.push(rref('pins', k), rref('nicks', k));
+    if (uid) refs.push(rref('uids', uid), rref('proofs', uid));
+  }
+  for (let i = 0; i < refs.length; i += 400) {
+    const b = writeBatch(db);
+    refs.slice(i, i + 400).forEach(r => b.delete(r));
+    await b.commit();
+  }
+  const me = nicks.find(x => x.k === hostK);
+  const b = writeBatch(db);
+  b.delete(rref('pins', hostK));
+  if (me?.uid) { b.delete(rref('uids', me.uid)); b.delete(rref('proofs', me.uid)); }
+  b.delete(rref('nicks', hostK));
+  b.delete(rref());
+  await b.commit();
+  stopRoom();
+  removeRecent(code);
+  history.replaceState({}, '', linkFor(''));
+  renderHome();
+  toast('Sala apagada.');
+}
+
 async function share() {
   const url = linkFor(S.code);
   const el = $('#alert');
@@ -1358,6 +1416,7 @@ app.addEventListener('click', e => {
   if (act === 'ics') { downloadICS(); return; }
   if (act === 'meet-edit') { S.meetEdit = true; update(); return; }
   if (act === 'meet-cancel') { S.meetEdit = false; update(); return; }
+  if (act === 'delete-room') { guarded(el, deleteRoom); return; }
   if (act === 'shelf-rm') {
     guarded(null, async () => {
       const x = S.shelf.get(el.dataset.id);
