@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=7';
+import * as CFG from './config.js?v=8';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -754,8 +754,8 @@ function uniq(list) {
   const seen = new Set();
   return list.filter(x => { const k = norm(x.title) + '|' + norm(x.note); if (!x.title || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
 }
-async function searchGoogleBooks(q) {
-  const j = await fetchJSON(`https://www.googleapis.com/books/v1/volumes?q=${enc(q)}&maxResults=10&printType=books`);
+async function searchGoogleBooks(q, key) {
+  const j = await fetchJSON(`https://www.googleapis.com/books/v1/volumes?q=${enc(q)}&maxResults=10&printType=books${key ? '&key=' + enc(key) : ''}`);
   return uniq((j.items || []).map(it => {
     const v = it.volumeInfo || {};
     const year = (v.publishedDate || '').slice(0, 4);
@@ -806,7 +806,11 @@ function mockSearch(q) {
 async function searchWorks(theme, q) {
   if (EMU && params.has('mocksearch')) return mockSearch(q);
   if (theme === 'livros') {
-    try { const r = await searchGoogleBooks(q); if (r.length) return r; } catch {}
+    // 1º com a chave do projeto (se a Books API estiver ligada), depois sem chave, depois Open Library
+    if (!S.gbKeyOff && firebaseConfig?.apiKey) {
+      try { const r = await searchGoogleBooks(q, firebaseConfig.apiKey); if (r.length) return r; } catch { S.gbKeyOff = true; }
+    }
+    if (!S.gbOff) { try { const r = await searchGoogleBooks(q); if (r.length) return r; } catch { S.gbOff = true; } }
     return searchOpenLibrary(q).catch(() => []);
   }
   if (theme === 'musicas') return searchITunes(q).catch(() => []);
@@ -838,15 +842,33 @@ function setCover(u) {
   const box = $('#n-covbox'); if (box) box.hidden = !u;
   const img = $('#n-covimg'); if (img) img.innerHTML = coverImg(u, 'pcov');
 }
+async function fetchSynopsis(theme, title) {
+  const hint = { livros: 'livro', musicas: 'álbum', filmes: 'filme', series: 'série', jogos: 'jogo eletrônico' }[theme] || '';
+  try {
+    const r = await searchWikipedia(title, hint);
+    const best = r.find(x => x.desc && norm(x.title).split(' ').some(w => w.length > 3 && norm(title).includes(w))) || r.find(x => x.desc);
+    return best ? { desc: best.desc, cover: best.cover } : null;
+  } catch { return null; }
+}
 function pickSuggestion(i) {
   const x = suggList[i]; if (!x) return;
   $('#n-title').value = x.title;
   if (x.note) $('#n-note').value = x.note;
   setCover(x.cover);
   const d = $('#n-desc');
-  if (d && x.desc && (!d.value.trim() || d.dataset.auto === '1')) { d.value = x.desc; d.dataset.auto = '1'; }
+  const canFill = () => d && d.isConnected && (!d.value.trim() || d.dataset.auto === '1');
+  if (x.desc && canFill()) { d.value = x.desc; d.dataset.auto = '1'; }
   hideSugg();
   toast(x.cover ? 'Capa e dados preenchidos! Edite o que quiser.' : 'Dados preenchidos! Edite o que quiser.');
+  if (!x.desc || !x.cover) {
+    // sem sinopse (ou sem capa)? tenta a Wikipédia em português
+    const pickedTitle = x.title;
+    fetchSynopsis(S.room.theme, pickedTitle).then(w => {
+      if (!w || $('#n-title')?.value !== pickedTitle) return;
+      if (!x.desc && w.desc && canFill()) { d.value = w.desc; d.dataset.auto = '1'; toast('Sinopse encontrada na Wikipédia. Edite à vontade!'); }
+      if (!x.cover && w.cover && !$('#n-cover')?.value) setCover(w.cover);
+    });
+  }
 }
 
 /* ---------- push (app fechado) ---------- */
