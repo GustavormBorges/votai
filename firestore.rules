@@ -47,6 +47,8 @@ service cloud.firestore {
       function owns(k) { return signed() && exists(nickPath(k)) && get(nickPath(k)).data.uid == request.auth.uid; }
       function myK() { return get(uidPath()).data.k; }
       function isMember() { return signed() && exists(uidPath()) && owns(myK()); }
+      // apagar a sala: o host marca 'deleting' e depois apaga tudo (a sala por último)
+      function hostCleanup() { return owns(room().hostK) && room().status == 'deleting'; }
 
       // ---------- sala ----------
       allow read: if true;
@@ -64,12 +66,13 @@ service cloud.firestore {
         && request.resource.data.hostK == resource.data.hostK
         && str(request.resource.data.name, 1, 60)
         && request.resource.data.theme in themes()
-        && request.resource.data.status in ['lobby', 'voting', 'tally', 'result', 'done']
+        && request.resource.data.status in ['lobby', 'voting', 'tally', 'result', 'done', 'deleting']
         && request.resource.data.round is int
         && request.resource.data.round >= resource.data.round
         && request.resource.data.cands is list
         && (request.resource.data.elig == null || request.resource.data.elig is list)
         && extrasOk(request.resource.data);
+      allow delete: if owns(resource.data.hostK) && resource.data.status == 'deleting';
       // prazo: quando passa a hora, qualquer pessoa logada (ou o servidor) pode fechar a votação
       allow update: if signed()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
@@ -88,7 +91,7 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && str(request.resource.data.nick, 1, 24)
           && existsAfter(roomPath())
-          && getAfter(roomPath()).data.status != 'done'
+          && !(getAfter(roomPath()).data.status in ['done', 'deleting'])
           && existsAfter(pinPath(k))
           && getAfter(uidPath()).data.k == k;
         // voltar com o mesmo apelido em outro aparelho (precisa do PIN certo)
@@ -98,6 +101,7 @@ service cloud.firestore {
           && getAfter(proofPath()).data.k == k
           && getAfter(proofPath()).data.pin == get(pinPath(k)).data.pin
           && getAfter(uidPath()).data.k == k;
+        allow delete: if hostCleanup();
       }
 
       match /pins/{k} {
@@ -108,6 +112,7 @@ service cloud.firestore {
           && request.resource.data.pin.matches('^[0-9]{4,8}$')
           && !exists(nickPath(k))
           && getAfter(nickPath(k)).data.uid == request.auth.uid;
+        allow delete: if hostCleanup();
       }
 
       match /proofs/{uid} {
@@ -116,6 +121,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['k', 'pin'])
           && request.resource.data.k is string
           && request.resource.data.pin is string;
+        allow delete: if hostCleanup();
       }
 
       match /uids/{uid} {
@@ -124,6 +130,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['k'])
           && request.resource.data.k is string
           && getAfter(nickPath(request.resource.data.k)).data.uid == request.auth.uid;
+        allow delete: if hostCleanup();
       }
 
       // ---------- indicações ----------
@@ -147,7 +154,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note', 'cover', 'desc'])
           && get(secretPath(myK())).data.item == id;
         // o host pode remover uma indicação (moderação) ou limpar tudo numa sessão nova
-        allow delete: if owns(room().hostK) && getAfter(roomPath()).data.status == 'lobby';
+        allow delete: if (owns(room().hostK) && getAfter(roomPath()).data.status == 'lobby') || hostCleanup();
       }
 
       // quem indicou o quê: só o próprio dono lê
@@ -166,6 +173,7 @@ service cloud.firestore {
           && !exists(itemPath(resource.data.item))
           && !exists(itemPath(request.resource.data.item))
           && existsAfter(itemPath(request.resource.data.item));
+        allow delete: if hostCleanup();
       }
 
       // "já li": cada pessoa marca as indicações que já conhece (público, com apelido)
@@ -177,7 +185,7 @@ service cloud.firestore {
           && request.resource.data.items is list
           && request.resource.data.items.size() <= 100
           && (!exists(secretPath(k)) || !(get(secretPath(k)).data.item in request.resource.data.items));
-        allow delete: if owns(k);
+        allow delete: if owns(k) || hostCleanup();
       }
 
       // indicação desclassificada pelo host (avisa quem indicou, sem revelar quem é)
@@ -192,6 +200,7 @@ service cloud.firestore {
           && request.resource.data.by is list
           && request.resource.data.by.size() <= 100
           && request.resource.data.why in ['lido', 'host'];
+        allow delete: if hostCleanup();
       }
 
       // estante do clube (vencedores). Só o host grava, ao encerrar a sessão.
@@ -228,7 +237,7 @@ service cloud.firestore {
         allow get: if owns(k);
         allow list: if owns(room().hostK) && room().status in ['tally', 'result', 'done'];
         allow create, update: if owns(k) && room().status == 'voting' && validBallot(k);
-        allow delete: if owns(k) && room().status == 'voting';
+        allow delete: if (owns(k) && room().status == 'voting') || hostCleanup();
       }
 
       match /voted/{k} {
@@ -238,7 +247,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['r'])
           && request.resource.data.r == room().round
           && getAfter(ballotPath(k)).data.r == room().round;
-        allow delete: if owns(k) && room().status == 'voting';
+        allow delete: if (owns(k) && room().status == 'voting') || hostCleanup();
       }
     }
   }
