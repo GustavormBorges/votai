@@ -1,15 +1,53 @@
-// Service worker do Votaí: só serve pra mostrar notificações do sistema
-// e trazer a aba de volta quando a pessoa toca nelas. Não guarda nada em cache.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// Service worker do Votaí:
+//  - mostra as notificações (inclusive as que chegam com o app fechado, via push)
+//  - traz o app de volta quando a pessoa toca na notificação
+//  - deixa o app instalável e mostra a última página salva se a internet cair
+const VERSION = 'v4';
+const CACHE = 'votai-' + VERSION;
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.add('./')).catch(() => {}).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('votai-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+// Páginas: sempre busca na internet (versão nova); sem internet, usa a cópia salva.
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.mode !== 'navigate' || new URL(req.url).origin !== self.location.origin) return;
+  e.respondWith(fetch(req).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)).catch(() => {}); }
+    return res;
+  }).catch(() => caches.match('./').then(r => r || Response.error())));
+});
+
+// Push vindo do servidor (funciona com o app fechado)
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  const title = d.title || 'Votaí';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '',
+    tag: d.tag || 'votai-aviso',
+    renotify: true,
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    vibrate: [200, 100, 200],
+    data: { url: d.url || './' },
+  }));
+});
+
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || './';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) {
-      if (c.url.split('#')[0] === url.split('#')[0] && 'focus' in c) return c.focus();
-    }
-    if (list[0] && 'focus' in list[0]) return list[0].focus();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.location.href).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+    const same = list.find(c => c.url.split('#')[0] === url.split('#')[0]);
+    if (same && 'focus' in same) return same.focus();
+    const any = list.find(c => 'navigate' in c);
+    if (any) { try { await any.navigate(url); return any.focus(); } catch {} }
     return self.clients.openWindow(url);
   }));
 });

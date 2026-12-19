@@ -5,6 +5,7 @@
 👉 **Acesse:** https://gustavormborges.github.io/votai/
 
 Feito pra usar no celular: o host cria a sala e manda o link no grupo. Ninguém precisa criar conta.
+Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesmo com o app fechado**.
 
 ---
 
@@ -38,7 +39,8 @@ Feito pra usar no celular: o host cria a sala e manda o link no grupo. Ninguém 
 
 - **Atualização ao vivo:** quem entra, as indicações, quantos já votaram e o resultado aparecem na hora pra todo mundo.
 - **Indicação repetida é bloqueada.**
-- **Notificações:** aviso na tela, vibração e bipe, e também notificação do sistema se a pessoa ativar. Elas chegam enquanto o site está aberto no celular, mesmo em segundo plano.
+- **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
+- **Notificações:** aviso na tela, vibração e bipe. Quem ativar recebe também a notificação do sistema, **mesmo com o app fechado**, via Web Push. No iPhone, só com o app instalado.
 - **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado.
 - **Moderação:** o host pode remover indicações e trocar o nome e o tema da sala.
 
@@ -58,6 +60,7 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 - **Firebase Authentication** (login anônimo), pra identificar cada aparelho
 - **Cloud Firestore**, pra guardar os dados e sincronizar em tempo real
 - **GitHub Pages**, pra hospedagem
+- **Cloudflare Workers + KV** (plano grátis), pro servidor de notificações push ([`worker/votai-push.js`](worker/votai-push.js))
 
 ## Estrutura
 
@@ -67,7 +70,9 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 | `app.js` | lógica: salas, indicações, votação, apuração e desempate |
 | `config.js` | configuração do projeto Firebase |
 | `firestore.rules` | regras de segurança do banco |
-| `sw.js` | service worker que mostra as notificações do sistema |
+| `sw.js` | service worker: notificações (inclusive push), instalação e página offline |
+| `manifest.webmanifest`, `icons/` | dados e ícones do app instalável |
+| `worker/votai-push.js` | servidor de push (Cloudflare Worker) |
 
 ## Rodar sua própria cópia
 
@@ -76,3 +81,8 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 3. Crie um banco **Firestore** com o ID `(default)` e cole o conteúdo de `firestore.rules` na aba **Regras**.
 4. Registre um app **Web** e coloque a configuração dele em `config.js`.
 5. Publique os arquivos em qualquer hospedagem estática, por exemplo o GitHub Pages: em **Settings → Pages**, escolha a branch `main`, pasta `/ (root)`.
+6. **Notificações com o app fechado (opcional, grátis):**
+   1. No Cloudflare, crie um Worker com o código de `worker/votai-push.js`.
+   2. Ajuste no topo do arquivo o `PROJECT_ID`, a `API_KEY`, o `SITE` e o `ORIGINS`.
+   3. Crie um namespace de **KV** e ligue ele ao Worker com o nome `KV`. Não precisa colar nenhuma chave secreta: o Worker gera as chaves de push sozinho e guarda no KV.
+   4. Coloque o endereço do Worker em `pushServer` no `config.js`.

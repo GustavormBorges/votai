@@ -5,7 +5,8 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import { firebaseConfig } from './config.js';
+import * as CFG from './config.js?v=4';
+const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -95,6 +96,8 @@ function applyTheme(t) {
 /* ================= Firebase ================= */
 const params = new URLSearchParams(location.search);
 const EMU = params.has('emu') && ['localhost', '127.0.0.1'].includes(location.hostname);
+// servidor de push (Cloudflare Worker). Vazio = sem push com o app fechado (o resto funciona).
+const PUSH = String((EMU ? params.get('push') : CFG.pushServer) || '').replace(/\/+$/, '');
 const configured = EMU || (firebaseConfig && firebaseConfig.apiKey && !/COLE_AQUI/.test(firebaseConfig.apiKey));
 let auth, db;
 if (configured) {
@@ -169,6 +172,7 @@ function renderHome(msg) {
     <div class="logo">${logoSvg()} <span style="font-size:22px">Votaí</span></div>
     <h1>Decide junto, vota em segredo.</h1>
     <p class="lead">Crie uma sala, cada pessoa indica uma opção e todo mundo vota. Ninguém vê quem indicou nem quem votou em quê.</p>
+    <div id="install"></div>
   </div>
   ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
   <div class="tabs" role="tablist">
@@ -194,6 +198,7 @@ function renderHome(msg) {
   ${recent.length ? `<div class="stack recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
     ${recent.map(r => `<a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span>${esc(r.name)}</span><span class="muted">${esc(r.code)}</span></a>`).join('')}</div>` : ''}
   `;
+  refreshInstall();
 }
 
 /* ================= entrar na sala ================= */
@@ -418,6 +423,7 @@ function update() {
   hostView();
   notifView();
   checkNotices();
+  ensurePush();
 
   // o celular do host faz a apuração
   if (R.status === 'tally' && isHost()) runTally();
@@ -502,7 +508,12 @@ const notifOK = () => 'Notification' in window;
 function notifView() {
   const st = notifOK() ? Notification.permission : 'none';
   let dismissed = false; try { dismissed = localStorage.getItem('votai:notif-off') === '1'; } catch {}
-  put('notif', [st, dismissed], () => (st !== 'default' || dismissed) ? '' : `
+  const iosWeb = isIOS() && !isStandalone();
+  put('notif', [st, dismissed, iosWeb], () => dismissed ? '' : iosWeb ? `
+    <div class="box row" style="justify-content:space-between;margin:12px 0 0">
+      <div style="flex:1;min-width:180px"><b>Quer receber notificações no iPhone?</b><div class="small muted">No iPhone elas só funcionam com o Votaí instalado na tela de início.</div></div>
+      <div class="row"><button class="btn ghost sm" data-act="notif-no">Agora não</button><button class="btn sm" data-act="install">Como instalar</button></div>
+    </div>` : (st !== 'default') ? '' : `
     <div class="box row" style="justify-content:space-between;margin:12px 0 0">
       <div style="flex:1;min-width:180px"><b>Ativar notificações?</b><div class="small muted">Pra ser avisado se sua indicação for desclassificada ou se você for chamado pro voto de minerva.</div></div>
       <div class="row"><button class="btn ghost sm" data-act="notif-no">Agora não</button><button class="btn sm" data-act="notif-yes">Ativar</button></div>
@@ -572,6 +583,74 @@ async function notify(title, body, opts = {}) {
     const f = opts.focus && $(opts.focus);
     if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (f.focus) setTimeout(() => f.focus({ preventScroll: true }), 300); }
   };
+}
+
+/* ---------- push (app fechado) ---------- */
+const pushOK = () => !!PUSH && 'serviceWorker' in navigator && 'PushManager' in window && notifOK() && Notification.permission === 'granted';
+const b64uToBytes = str => { const s = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4); const b = atob(s); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const bytesToB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pushSig = () => `${S.code}|${S.myK}|${S.secret?.item || ''}`;
+async function ensurePush() {
+  if (!pushOK() || !S.code || !S.myK || !auth.currentUser) return;
+  const sig = pushSig();
+  if (S.pushSig === sig || S.pushBusy) return;
+  if ((S.pushFail || 0) >= 3 || Date.now() < (S.pushNext || 0)) return;
+  S.pushBusy = true;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await (await fetch(PUSH + '/vapid')).json();
+    let sub = await reg.pushManager.getSubscription();
+    const cur = sub?.options?.applicationServerKey;
+    if (sub && cur && bytesToB64u(cur) !== key) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
+    const token = await auth.currentUser.getIdToken();
+    const r = await fetch(PUSH + '/sub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: S.code, k: S.myK, sub: sub.toJSON(), token }) });
+    if (!r.ok) throw new Error('push sub ' + r.status + ' ' + await r.text());
+    S.pushSig = sig; S.pushFail = 0;
+  } catch (e) {
+    console.warn('push', e);
+    S.pushFail = (S.pushFail || 0) + 1;
+    S.pushNext = Date.now() + 5000 * S.pushFail;
+  } finally {
+    S.pushBusy = false;
+    if (S.pushSig !== pushSig()) setTimeout(ensurePush, Math.max(1500, (S.pushNext || 0) - Date.now() + 100));
+  }
+}
+function pushNotify(body) {
+  if (!PUSH) return;
+  fetch(PUSH + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: S.code, ...body }) }).catch(() => {});
+}
+
+/* ---------- instalar como app ---------- */
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; refreshInstall(); });
+addEventListener('appinstalled', () => { installEvt = null; refreshInstall(); toast('App instalado! 🎉'); });
+function refreshInstall() {
+  const el = document.getElementById('install'); if (!el) return;
+  const can = !isStandalone() && (installEvt || isIOS());
+  el.innerHTML = can ? `<button class="btn soft block" data-act="install" style="margin-top:14px">📲 Instalar o Votaí no celular</button>` : '';
+}
+function showInfo(title, html) {
+  const el = $('#alert');
+  el.innerHTML = `<div class="m"><h3>${esc(title)}</h3><div class="muted">${html}</div><div class="row" style="justify-content:flex-end"><button class="btn" data-r="1">Entendi</button></div></div>`;
+  el.classList.add('on');
+  el.onclick = e => { if (e.target.closest('[data-r]') || e.target === el) { el.classList.remove('on'); el.innerHTML = ''; el.onclick = null; } };
+}
+const IOS_STEPS = `<ol style="padding-left:20px;margin:6px 0">
+  <li>Abra este site no <b>Safari</b></li>
+  <li>Toque em <b>Compartilhar</b> (o quadrado com a seta pra cima)</li>
+  <li>Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b></li>
+  <li>Abra o Votaí pelo ícone novo e ative as notificações</li></ol>`;
+async function doInstall() {
+  if (installEvt) {
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch {}
+    installEvt = null; refreshInstall(); return;
+  }
+  if (isIOS()) return showInfo('Instalar no iPhone', IOS_STEPS);
+  showInfo('Instalar o app', 'Abra o menu do navegador (⋮) e toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.');
 }
 
 /* ---------- VOTAÇÃO ---------- */
@@ -836,6 +915,7 @@ async function hostAction(act) {
     const base = Object.fromEntries(cr.tied.map(c => [c, cr.totals[c]]));
     const round = R.round + 1;
     await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: cr.L, rounds: [...R.rounds, { r: round, kind: 'minerva', cands: cr.tied, elig: cr.L, base }], winner: null, method: null });
+    pushNotify({ type: 'minerva' });
   } else if (act === 'revote') {
     const round = R.round + 1;
     await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: null, rounds: [...R.rounds, { r: round, kind: 'desempate', cands: cr.tied, elig: null, base: null }], winner: null, method: null });
@@ -906,6 +986,7 @@ app.addEventListener('click', e => {
         return;
       }
       toast(lido ? 'Desclassificado. Quem indicou foi avisado.' : 'Removido. Quem indicou foi avisado.');
+      pushNotify({ type: 'disq', item: id });
     });
     return;
   }
@@ -920,11 +1001,13 @@ app.addEventListener('click', e => {
     if (!notifOK()) return;
     Promise.resolve(Notification.requestPermission()).then(p => {
       toast(p === 'granted' ? 'Notificações ativadas!' : 'Notificações bloqueadas. Dá pra liberar nas configurações do navegador.');
+      S.pushFail = 0; S.pushNext = 0;
       update();
     }).catch(() => {});
     beep(); // libera o som no celular (precisa de um toque)
     return;
   }
+  if (act === 'install') { doInstall(); return; }
   if (act === 'notif-no') { try { localStorage.setItem('votai:notif-off', '1'); } catch {} update(); return; }
   if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset'].includes(act)) guarded(el, () => hostAction(act));
 });

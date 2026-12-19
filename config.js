@@ -9,3 +9,6 @@ export const firebaseConfig = {
   appId: "1:94489962184:web:e4fdc3a5f029cb42a8a7fd",
   measurementId: "G-J9VD7HNBDN"
 };
+
+// Endereço do servidor de notificações (Cloudflare Worker). Vazio = desligado.
+export const pushServer = "";
