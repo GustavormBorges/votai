@@ -47,7 +47,7 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **Atualização ao vivo:** quem entra, as indicações, quantos já votaram e o resultado aparecem na hora pra todo mundo.
 - **Indicação repetida é bloqueada**, inclusive o que já está na estante.
 - **Capas grátis e sem chave de API:**
-  - Livros: Google Books (com Open Library de reserva)
+  - Livros: Google Books, com Open Library de reserva e sinopse da Wikipédia quando faltar
   - Músicas: iTunes
   - Filmes, séries, jogos e o resto: Wikipédia
 - **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
@@ -93,6 +93,7 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 2. Ative o **login Anônimo** em Authentication.
 3. Crie um banco **Firestore** com o ID `(default)` e cole o conteúdo de `firestore.rules` na aba **Regras**.
 4. Registre um app **Web** e coloque a configuração dele em `config.js`.
+   - Opcional, pra ter capas e sinopses do Google Books: no Google Cloud, ative a **Books API** e adicione ela às APIs permitidas da chave "Browser key (auto created by Firebase)". Sem isso, os livros vêm do Open Library com sinopse da Wikipédia.
 5. Publique os arquivos em qualquer hospedagem estática, por exemplo o GitHub Pages: em **Settings → Pages**, escolha a branch `main`, pasta `/ (root)`.
 6. **Notificações com o app fechado (opcional, grátis):**
    1. No Cloudflare, crie um Worker com o código de `worker/votai-push.js`.
