@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=10';
+import * as CFG from './config.js?v=11';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -69,6 +69,7 @@ const ICON = {
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
 };
 const ico = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ''}</svg>`;
@@ -196,19 +197,20 @@ function renderHome(msg) {
     <button class="btn block">Entrar</button>
     <p class="small muted">Recebeu um link? É só abrir que já cai na sala.</p>
   </form>` : `
-  <form class="box stack" data-form="create" autocomplete="off">
+  <form class="box stack" data-form="create" autocomplete="off" novalidate>
     <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: Clube do livro de janeiro" required></label>
     <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes">${themeOpts}</div></div>
     <label>Como votar<select id="c-mode">${modeOptions('single')}</select></label>
     <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: xinginpin" required autocapitalize="off"></label>
     <label>PIN (4 a 8 números) <span class="hint">Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
-      <input id="c-pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder="1234" required></label>
+      <input id="c-pin" inputmode="numeric" maxlength="8" placeholder="1234" autocomplete="off"></label>
     <p class="err" id="c-err"></p>
     <button class="btn block">Criar sala</button>
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
   </form>`}
   ${recent.length ? `<div class="stack recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
-    ${recent.map(r => `<a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span>${esc(r.name)}</span><span class="muted">${esc(r.code)}</span></a>`).join('')}</div>` : ''}
+    ${recent.map(r => `<div class="rrow"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span>${esc(r.name)}</span><span class="muted">${esc(r.code)}</span></a>
+      <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`).join('')}</div>` : ''}
   `;
   refreshInstall();
 }
@@ -268,21 +270,26 @@ function renderJoin(msg) {
     return;
   }
   app.innerHTML = headerHTML(false) + `
-  <form class="box stack" data-form="join" autocomplete="off" style="margin-top:18px">
+  <form class="box stack" data-form="join" autocomplete="off" novalidate style="margin-top:18px">
     <h2>Entrar na sala</h2>
     <p class="muted">${esc(t.ask)}</p>
     <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: xinginpin" required autocapitalize="off"></label>
     <label>PIN (4 a 8 números) <span class="hint">Se você já entrou de outro aparelho, use o mesmo apelido e o mesmo PIN.</span>
-      <input id="j-pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder="1234" required></label>
+      <input id="j-pin" inputmode="numeric" maxlength="8" placeholder="1234" autocomplete="off"></label>
     <p class="err" id="j-err">${esc(msg || '')}</p>
     <button class="btn block">Entrar</button>
   </form>`;
 }
 
 function validNickPin(nick, pin) {
+  if (!String(nick || '').trim()) throw new UserErr('Escolha um apelido.');
   const k = nickKey(nick);
   if (k.length < 2) throw new UserErr('O apelido precisa ter pelo menos 2 letras ou números.');
-  if (!/^[0-9]{4,8}$/.test(pin)) throw new UserErr('O PIN precisa ter de 4 a 8 números.');
+  pin = String(pin || '');
+  if (!pin) throw new UserErr('Crie um PIN de 4 a 8 números.');
+  if (/\D/.test(pin)) throw new UserErr('O PIN só pode ter números (0 a 9).');
+  if (pin.length < 4) throw new UserErr(`O PIN precisa ter pelo menos 4 números. Faltam ${4 - pin.length}.`);
+  if (pin.length > 8) throw new UserErr('O PIN pode ter no máximo 8 números.');
   return k;
 }
 
@@ -510,7 +517,7 @@ function lobbyView() {
     if (mine && !S.editing) {
       return `<div class="box mine-card">${coverImg(mineIt.cover, 'mcov')}<div style="flex:1;min-width:160px"><div class="small muted" style="font-weight:700">Sua indicação (só você vê que é sua)</div>
         <div class="t">${esc(mineIt.title)}</div>${mineIt.note ? `<div class="muted">${esc(mineIt.note)}</div>` : ''}
-        ${mineIt.desc ? `<p class="small" style="white-space:pre-line;margin:8px 0 0">${esc(mineIt.desc)}</p>` : `<p class="small muted" style="margin:8px 0 0">Sem sinopse. Toque em Editar pra contar por que você indica.</p>`}</div>
+        ${mineIt.desc ? `<div class="syn-box" style="white-space:pre-line;margin-top:8px">${esc(mineIt.desc)}</div>` : `<p class="small muted" style="margin:8px 0 0">Sem sinopse. Toque em Editar pra contar por que você indica.</p>`}</div>
         <button class="btn soft sm" data-act="edit">Editar</button></div>`;
     }
     const cov = cleanCover(mineIt?.cover);
@@ -589,6 +596,12 @@ function seenOnce(key) {
 }
 function checkNotices() {
   const R = S.room, t = TH();
+  // virei host? (alguém me passou o cargo)
+  const hk = `votai:host:${S.code}`;
+  let prevHost = null; try { prevHost = localStorage.getItem(hk); } catch {}
+  const nowHost = isHost() ? '1' : '0';
+  if (prevHost === '0' && nowHost === '1') notify('👑 Você agora é o host', `Você recebeu o cargo de host da sala "${R.name}". Os controles do host aparecem no fim da página.`, { tag: 'host' });
+  try { localStorage.setItem(hk, nowHost); } catch {}
   // 1) minha indicação foi desclassificada
   if (R.status === 'lobby' && S.secret?.item && !S.items.has(S.secret.item)) {
     const d = S.disq.get(S.secret.item);
@@ -752,11 +765,21 @@ function shelfView() {
   const host = isHost();
   put('shelf', [list.map(([k, v]) => [k, v.title, v.cover, v.at?.toMillis?.()]), host, S.room.theme], () => !list.length ? '' : `
     <div class="section-h"><h3>📚 Estante do clube</h3><span class="muted small">${plural(list.length, 'escolhido', 'escolhidos')}</span></div>
-    <div class="shelf">${list.map(([id, x]) => `<div class="sh" style="--h:${hue(id + x.title)}">
+    <div class="shelf">${list.map(([id, x], i) => `<div class="sh" style="--h:${hue(id + x.title)}" role="button" tabindex="0" data-act="shelf-open" data-id="${esc(id)}" aria-label="Ver ${esc(x.title)}">
       <div class="sh-cov">${coverImg(x.cover) || `<span>${esc((x.title.trim()[0] || '?').toUpperCase())}</span>`}</div>
+      <small class="sh-n">Sessão ${list.length - i}</small>
       <b>${esc(x.title)}</b>${x.at?.toDate ? `<small>${esc(fmtDay(x.at.toDate()))}</small>` : ''}
       ${host ? `<button class="sh-x" data-act="shelf-rm" data-id="${esc(id)}" aria-label="Tirar da estante">${ico('x', 14)}</button>` : ''}</div>`).join('')}</div>
-    <p class="small muted" style="margin:6px 0 0">O que já está na estante não pode ser indicado de novo.</p>`);
+    <p class="small muted" style="margin:6px 0 0">Toque num deles pra ver os detalhes. O que já está na estante não pode ser indicado de novo.</p>`);
+}
+const METHOD_LABEL = { geral: 'na votação', desempate: 'na votação de desempate', minerva: 'no voto de minerva', sorteio: 'no sorteio' };
+function openShelfItem(id) {
+  const list = [...S.shelf.entries()];
+  const i = list.findIndex(([k]) => k === id); if (i < 0) return;
+  const x = list[i][1];
+  const meta = [`Sessão ${list.length - i}`, x.at?.toDate ? fmtDay(x.at.toDate()) : '', METHOD_LABEL[x.method] ? `escolhid${TH().o} ${METHOD_LABEL[x.method]}` : ''].filter(Boolean).join(' · ');
+  showInfo(x.title, `<div class="shd">${coverImg(x.cover, 'shd-cov')}<div>${x.note ? `<p style="margin:0"><i>${esc(x.note)}</i></p>` : ''}<p class="small" style="margin:4px 0 0">${esc(meta)}</p></div></div>
+    ${x.desc ? `<div class="syn-box">${esc(x.desc)}</div>` : '<p class="small">Sem sinopse.</p>'}`);
 }
 
 /* ---------- capas e sugestões (APIs públicas e grátis) ---------- */
@@ -1330,22 +1353,26 @@ function loadQR() {
   });
   return qrLib;
 }
-async function deleteRoom() {
-  const R = S.room, hostK = R.hostK;
-  if (!await ask('Apagar a sala?', `"${R.name}" (código ${S.code}) vai ser apagada pra todo mundo: indicações, votos, estante, apelidos e PINs. Não dá pra desfazer.`, 'Apagar', true)) return;
-  if (!await ask('Tem certeza mesmo?', 'Última chance: depois disso a sala some.', 'Sim, apagar a sala', true)) return;
-  const code = S.code;
-  await updateDoc(rref(), { status: 'deleting' });
-  const nicks = (await getDocs(rcol('nicks'))).docs.map(d => ({ k: d.id, uid: d.data().uid }));
+const roomRef = (code, ...p) => doc(db, 'rooms', code, ...p);
+const roomCol = (code, ...p) => collection(db, 'rooms', code, ...p);
+async function confirmDelete(name, code) {
+  if (!await ask('Apagar a sala?', `"${name}" (código ${code}) vai ser apagada pra todo mundo: indicações, votos, estante, apelidos e PINs. Não dá pra desfazer.`, 'Apagar', true)) return false;
+  return ask('Tem certeza mesmo?', 'Última chance: depois disso a sala some.', 'Sim, apagar a sala', true);
+}
+// apaga a sala inteira (só o host): marca 'apagando', apaga tudo e a sala por último
+async function purgeRoom(code, R) {
+  const hostK = R.hostK;
+  if (R.status !== 'deleting') await updateDoc(roomRef(code), { status: 'deleting' });
+  const nicks = (await getDocs(roomCol(code, 'nicks'))).docs.map(d => ({ k: d.id, uid: d.data().uid }));
   const refs = [];
   for (const col of ['items', 'disq', 'shelf', 'voted', 'reads']) {
-    try { (await getDocs(rcol(col))).forEach(d => refs.push(d.ref)); } catch {}
+    try { (await getDocs(roomCol(code, col))).forEach(d => refs.push(d.ref)); } catch {}
   }
   for (const { k, uid } of nicks) {
-    refs.push(rref('secret', k), rref('ballots', k));
+    refs.push(roomRef(code, 'secret', k), roomRef(code, 'ballots', k));
     if (k === hostK) continue; // os dados do host saem por último
-    refs.push(rref('pins', k), rref('nicks', k));
-    if (uid) refs.push(rref('uids', uid), rref('proofs', uid));
+    refs.push(roomRef(code, 'pins', k), roomRef(code, 'nicks', k));
+    if (uid) refs.push(roomRef(code, 'uids', uid), roomRef(code, 'proofs', uid));
   }
   for (let i = 0; i < refs.length; i += 400) {
     const b = writeBatch(db);
@@ -1354,16 +1381,88 @@ async function deleteRoom() {
   }
   const me = nicks.find(x => x.k === hostK);
   const b = writeBatch(db);
-  b.delete(rref('pins', hostK));
-  if (me?.uid) { b.delete(rref('uids', me.uid)); b.delete(rref('proofs', me.uid)); }
-  b.delete(rref('nicks', hostK));
-  b.delete(rref());
+  b.delete(roomRef(code, 'pins', hostK));
+  if (me?.uid) { b.delete(roomRef(code, 'uids', me.uid)); b.delete(roomRef(code, 'proofs', me.uid)); }
+  b.delete(roomRef(code, 'nicks', hostK));
+  b.delete(roomRef(code));
   await b.commit();
-  stopRoom();
   removeRecent(code);
+}
+async function deleteRoom() {
+  const R = S.room, code = S.code;
+  if (!await confirmDelete(R.name, code)) return;
+  await purgeRoom(code, R);
+  stopRoom();
   history.replaceState({}, '', linkFor(''));
   renderHome();
   toast('Sala apagada.');
+}
+// sair da sala: apaga os meus dados. Antes da votação, minha indicação sai junto.
+// O host só sai passando o cargo (newHostK) no mesmo envio.
+async function leaveRoom(code, k, R, newHostK = null) {
+  const b = writeBatch(db);
+  if (newHostK) b.update(roomRef(code), { hostK: newHostK });
+  if (R.status === 'lobby') {
+    const sec = await getDoc(roomRef(code, 'secret', k)).catch(() => null);
+    const it = sec?.exists() ? sec.data().item : null;
+    if (it && (await getDoc(roomRef(code, 'items', it))).exists()) b.delete(roomRef(code, 'items', it));
+  }
+  for (const p of [['secret', k], ['reads', k], ['ballots', k], ['voted', k], ['pins', k], ['uids', S.uid], ['proofs', S.uid], ['nicks', k]]) b.delete(roomRef(code, ...p));
+  await b.commit();
+  removeRecent(code);
+  if (newHostK && PUSH) fetch(PUSH + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: code, type: 'host' }) }).catch(() => {});
+}
+// janela com várias opções (devolve o valor escolhido, ou null)
+function choose(title, text, options) {
+  return new Promise(res => {
+    const m = $('#modal');
+    m.innerHTML = `<div class="m"><h3>${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ''}
+      <div class="stack" style="gap:8px">${options.map((o, i) => `<button class="btn ${o.cls || 'soft'} block" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>
+      <button class="btn ghost block" data-i="-1">Cancelar</button></div>`;
+    m.classList.add('on');
+    const done = v => { m.classList.remove('on'); m.innerHTML = ''; m.onclick = null; res(v); };
+    m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) done(+b.dataset.i >= 0 ? options[+b.dataset.i].v : null); else if (e.target === m) done(null); };
+  });
+}
+async function recentTrash(code) {
+  const rs = await getDoc(roomRef(code));
+  if (!rs.exists()) { removeRecent(code); renderHome(); toast('Essa sala não existe mais. Tirei da lista.'); return; }
+  const R = rs.data();
+  let k = null;
+  const u = await getDoc(roomRef(code, 'uids', S.uid));
+  if (u.exists()) {
+    const n = await getDoc(roomRef(code, 'nicks', u.data().k));
+    if (n.exists() && n.data().uid === S.uid) k = u.data().k;
+  }
+  if (!k) {
+    if (await ask('Tirar da lista?', `Você não está mais na sala "${R.name}" neste aparelho. Ela só sai da sua lista.`, 'Tirar da lista')) { removeRecent(code); renderHome(); }
+    return;
+  }
+  const lobbyNote = R.status === 'lobby' ? ' Sua indicação sai junto.' : '';
+  if (R.hostK !== k) {
+    if (!await ask('Sair da sala?', `Você vai sair de "${R.name}".${lobbyNote} Dá pra voltar depois pelo link.`, 'Sair da sala', true)) return;
+    await leaveRoom(code, k, R);
+    renderHome(); toast('Você saiu da sala.');
+    return;
+  }
+  const others = (await getDocs(roomCol(code, 'nicks'))).docs.filter(d => d.id !== k).map(d => ({ k: d.id, nick: d.data().nick || d.id }))
+    .sort((a, b) => a.nick.localeCompare(b.nick));
+  const opts = [];
+  if (others.length) opts.push({ v: 'pass', label: '👑 Sair e passar o host' });
+  opts.push({ v: 'delete', label: '🗑️ Apagar a sala', cls: 'danger' });
+  const what = await choose(`Você é o host de "${R.name}"`, others.length ? 'O que você quer fazer?' : 'Você está sozinho na sala, então só dá pra apagar.', opts);
+  if (what === 'delete') {
+    if (!await confirmDelete(R.name, code)) return;
+    await purgeRoom(code, R);
+    renderHome(); toast('Sala apagada.');
+  } else if (what === 'pass') {
+    const nk = await choose('Quem vai ser o novo host?', 'Escolha um participante. Depois disso você sai da sala.', others.map(o => ({ v: o.k, label: o.nick })));
+    if (!nk) return;
+    const nick = others.find(o => o.k === nk).nick;
+    if (!await ask(`Passar o host para ${nick}?`, `${nick} vira host de "${R.name}" e você sai da sala.${lobbyNote}`, 'Passar e sair')) return;
+    await leaveRoom(code, k, R, nk);
+    renderHome(); toast(`${nick} agora é o host. Você saiu da sala.`);
+  }
 }
 
 async function share() {
@@ -1402,6 +1501,8 @@ app.addEventListener('click', e => {
   if (act === 'tab') { homeTab = el.dataset.v; renderHome(); return; }
   if (act === 'home') { e.preventDefault(); go(''); return; }
   if (act === 'recent') { e.preventDefault(); go(el.dataset.code); return; }
+  if (act === 'recent-trash') { e.preventDefault(); guarded(el, () => recentTrash(el.dataset.code)); return; }
+  if (act === 'shelf-open') { openShelfItem(el.dataset.id); return; }
   if (act === 'share') { share(); return; }
   if (act === 'edit') { S.editing = true; update(); setTimeout(() => $('#n-title')?.focus(), 0); return; }
   if (act === 'cancel-edit') { S.editing = false; update(); return; }
@@ -1484,6 +1585,10 @@ app.addEventListener('input', e => {
     suggTimer = setTimeout(() => runSuggest(q), 450);
   }
   if (e.target.id === 'n-desc') e.target.dataset.auto = '0';
+  if (e.target.id === 'c-pin' || e.target.id === 'j-pin') {
+    const v = e.target.value, d = v.replace(/\D/g, '').slice(0, 8);
+    if (v !== d) { e.target.value = d; const er = e.target.closest('form')?.querySelector('.err'); if (er) er.textContent = 'O PIN só aceita números.'; }
+  }
 });
 app.addEventListener('keydown', e => {
   const el = e.target.closest?.('[role=button][data-act]');

@@ -28,7 +28,7 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
    - **Nova votação** só entre os empatados, com todo mundo votando.
    - **Sorteio** entre os empatados.
 6. **O host marca o encontro:** data, hora e local. Todo mundo recebe um aviso, pode adicionar no **Google Agenda** ou baixar o arquivo **.ics**, e é lembrado na véspera.
-7. **O host encerra a sessão.** O vencedor vai pra **estante do clube**, que é o histórico dos escolhidos, e o que está na estante não pode ser indicado de novo. Dá pra começar uma nova sessão na mesma sala.
+7. **O host encerra a sessão.** O vencedor vai pra **estante do clube**, que é o histórico dos escolhidos, e o que está na estante não pode ser indicado de novo. Dá pra começar uma nova sessão na mesma sala quantas vezes quiser: a estante numera cada uma (Sessão 1, Sessão 2…), e tocar num item mostra a capa, a data, como foi escolhido e a sinopse.
 
 ## Funcionalidades
 
@@ -52,8 +52,10 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
   - Filmes, séries, jogos e o resto: Wikipédia
 - **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
 - **Notificações:** aviso na tela, vibração e bipe. Quem ativar recebe também a notificação do sistema, **mesmo com o app fechado**, via Web Push. No iPhone, só com o app instalado.
-- **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado.
+- **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado. O PIN tem de 4 a 8 números: letras são ignoradas enquanto a pessoa digita e as mensagens dizem exatamente o que falta.
 - **Moderação:** o host pode remover indicações, trocar o nome, o tema e o modo de votação, e **apagar a sala** (com confirmação dupla). Apagar remove tudo: indicações, votos, estante, apelidos e PINs.
+- **Lixeira nas salas recentes:** cada sala da tela inicial tem uma lixeira à direita. Participante: sai da sala (a indicação dele sai junto se a votação ainda não começou). Host: escolhe entre **apagar a sala** ou **sair e passar o host**, escolhendo o novo host numa lista com os apelidos. O novo host recebe um aviso (e um push, se tiver ativado). Sala que não existe mais só sai da lista.
+- **Sinopse igual em todos os temas:** aberta, ela vira um cartão largo com a capa ao lado e o texto numa caixa com rolagem.
 
 ## Privacidade
 
