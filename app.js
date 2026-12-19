@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=8';
+import * as CFG from './config.js?v=9';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -846,7 +846,7 @@ async function fetchSynopsis(theme, title) {
   const hint = { livros: 'livro', musicas: 'álbum', filmes: 'filme', series: 'série', jogos: 'jogo eletrônico' }[theme] || '';
   try {
     const r = await searchWikipedia(title, hint);
-    const best = r.find(x => x.desc && norm(x.title).split(' ').some(w => w.length > 3 && norm(title).includes(w))) || r.find(x => x.desc);
+    const best = r.find(x => x.desc); // a Wikipédia já ordena pelo mais relevante
     return best ? { desc: best.desc, cover: best.cover } : null;
   } catch { return null; }
 }
