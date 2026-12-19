@@ -11,4 +11,4 @@ export const firebaseConfig = {
 };
 
 // Endereço do servidor de notificações (Cloudflare Worker). Vazio = desligado.
-export const pushServer = "";
+export const pushServer = "https://votai-push.gustavormborges.workers.dev";

@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=4';
+import * as CFG from './config.js?v=5';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
