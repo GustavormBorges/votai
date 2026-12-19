@@ -3,9 +3,9 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
-  writeBatch, onSnapshot, query, where, serverTimestamp
+  writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=5';
+import * as CFG from './config.js?v=6';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -84,6 +84,13 @@ const THEMES = {
   viagem:  { label: 'Viagem',  um: 'destino', uns: 'destinos', o: 'o', field: 'Destino', note: 'Detalhe', ex: 'Chapada Diamantina', exNote: 'Bahia', ask: 'Pra onde a gente vai?', layout: 'postcard', bg: '#e6f3f1', seen: ['Já fui', 'já foi', 'já foram'] },
   geral:   { label: 'Livre',   um: 'opção',   uns: 'opções',   o: 'a', field: 'Sua opção', note: 'Detalhe', ex: 'Sábado à tarde', exNote: '', ask: 'O que o grupo escolhe?', layout: 'list', bg: '#ffffff', seen: ['Já conheço', 'já conhece', 'já conhecem'] },
 };
+const MODES = {
+  single: { label: '1 voto por pessoa', short: '1 voto' },
+  multi: { label: 'Até 3 votos por pessoa', short: 'até 3 votos' },
+  rank: { label: 'Ranking (1º, 2º e 3º lugar)', short: 'ranking' },
+};
+const COVER_RE = /^https:\/\/(books\.google\.com|books\.googleusercontent\.com|covers\.openlibrary\.org|upload\.wikimedia\.org|is[0-9]+-ssl\.mzstatic\.com)\/[^ "<>]+$/;
+const cleanCover = u => { u = String(u || '').trim().replace(/^http:\/\//, 'https://'); return u.length <= 500 && COVER_RE.test(u) ? u : ''; };
 const joinNames = arr => arr.length > 1 ? arr.slice(0, -1).join(', ') + ' e ' + arr.at(-1) : (arr[0] || '');
 const TH = () => THEMES[S.room?.theme] || THEMES.geral;
 function applyTheme(t) {
@@ -120,7 +127,7 @@ function waitUser() {
 /* ================= estado ================= */
 const S = {
   uid: null, code: null, room: null, myK: null,
-  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null, reads: new Map(), disq: new Map(),
+  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null, reads: new Map(), disq: new Map(), shelf: new Map(),
   unsub: [], ready: {}, editing: false, tallying: false, nav: 0, busy: false,
 };
 function stopRoom() { S.unsub.forEach(f => { try { f(); } catch {} }); S.unsub = []; clearTimeout(S.slowT); }
@@ -188,6 +195,7 @@ function renderHome(msg) {
   <form class="box stack" data-form="create" autocomplete="off">
     <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: Clube do livro de janeiro" required></label>
     <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes">${themeOpts}</div></div>
+    <label>Como votar<select id="c-mode">${modeOptions('single')}</select></label>
     <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: xinginpin" required autocapitalize="off"></label>
     <label>PIN (4 a 8 números) <span class="hint">Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
       <input id="c-pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder="1234" required></label>
@@ -311,7 +319,8 @@ async function doJoin(nickRaw, pin) {
   openRoom();
 }
 
-async function doCreate(nameRaw, theme, nickRaw, pin) {
+async function doCreate(nameRaw, theme, nickRaw, pin, mode = 'single') {
+  if (!MODES[mode]) mode = 'single';
   const name = cleanText(nameRaw, 60);
   if (!name) throw new UserErr('Dá um nome pra sala.');
   if (!THEMES[theme]) throw new UserErr('Escolha um tema.');
@@ -322,13 +331,13 @@ async function doCreate(nameRaw, theme, nickRaw, pin) {
     const code = genCode();
     S.code = code;
     const b = writeBatch(db);
-    b.set(rref(), { name, theme, hostK: k, status: 'lobby', round: 0, cands: [], elig: null, rounds: [], winner: null, method: null, at: serverTimestamp() });
+    b.set(rref(), { name, theme, hostK: k, status: 'lobby', round: 0, cands: [], elig: null, rounds: [], winner: null, method: null, at: serverTimestamp(), mode, vmode: mode, deadline: null, meet: null });
     b.set(rref('nicks', k), { uid: S.uid, nick, at: serverTimestamp() });
     b.set(rref('pins', k), { pin });
     b.set(rref('uids', S.uid), { k });
     try {
       await b.commit();
-      S.room = { name, theme, hostK: k, status: 'lobby', round: 0, cands: [], elig: null, rounds: [], winner: null, method: null };
+      S.room = { name, theme, hostK: k, status: 'lobby', round: 0, cands: [], elig: null, rounds: [], winner: null, method: null, mode, vmode: mode, deadline: null, meet: null };
       S.myK = k;
       addRecent(code, name, theme);
       history.pushState({}, '', linkFor(code));
@@ -348,8 +357,8 @@ async function doCreate(nameRaw, theme, nickRaw, pin) {
 function openRoom() {
   stopRoom();
   const my = S.nav;
-  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null; S.reads = new Map(); S.disq = new Map();
-  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false };
+  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null; S.reads = new Map(); S.disq = new Map(); S.shelf = new Map();
+  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false, shelf: false };
   S.mounted = false;
   renderLoading('Conectando…');
   S.slowT = setTimeout(() => { if (!S.mounted && my === S.nav) toast('A conexão está lenta… aguarde mais um pouco.'); }, 10000);
@@ -364,6 +373,11 @@ function openRoom() {
   };
   listen(rcol('reads'), 'reads', qs => { S.reads = new Map(qs.docs.map(d => [d.id, Array.isArray(d.data().items) ? d.data().items : []])); }, true);
   listen(rcol('disq'), 'disq', qs => { S.disq = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
+  listen(rcol('shelf'), 'shelf', qs => {
+    const arr = qs.docs.map(d => [d.id, d.data()]);
+    arr.sort((a, b) => (b[1].at?.toMillis?.() ?? Infinity) - (a[1].at?.toMillis?.() ?? Infinity));
+    S.shelf = new Map(arr);
+  }, true);
   listen(rref(), 'room', s => { S.room = s.exists() ? s.data() : null; });
   listen(rcol('nicks'), 'nicks', qs => { S.nicks = new Map(qs.docs.map(d => [d.id, d.data()])); });
   listen(rcol('items'), 'items', qs => {
@@ -378,7 +392,7 @@ function openRoom() {
 
 function mountShell() {
   app.innerHTML = `<div id="hdr"></div><section id="notif"></section><section id="banner" class="banner"></section><section id="mine"></section>
-    <section id="board"></section><section id="people"></section><section id="host"></section>`;
+    <section id="board"></section><section id="meet"></section><section id="shelf"></section><section id="people"></section><section id="host"></section>`;
   S.mounted = true;
 }
 // Re-renderiza uma região só quando os dados dela mudam (não apaga o que você está digitando).
@@ -391,7 +405,13 @@ function put(id, sig, fn) {
 
 const isHost = () => S.room && S.room.hostK === S.myK;
 const myItem = () => (S.secret && S.items.has(S.secret.item)) ? S.secret.item : null;
-const myVote = () => (S.ballot && S.room && S.ballot.r === S.room.round) ? S.ballot.item : null;
+// meu voto na rodada atual, sempre como lista (1 item no modo simples; até 3 nos outros, em ordem)
+const myVotes = () => {
+  if (!S.ballot || !S.room || S.ballot.r !== S.room.round) return [];
+  return Array.isArray(S.ballot.items) ? S.ballot.items.slice() : (S.ballot.item ? [S.ballot.item] : []);
+};
+const myVote = () => myVotes()[0] || null;
+const vmodeNow = () => S.room?.vmode || 'single';
 const nickOf = k => S.nicks.get(k)?.nick || k;
 const titleOf = id => S.items.get(id)?.title || '(removido)';
 const curRound = () => (S.room?.rounds || [])[S.room.rounds.length - 1] || null;
@@ -419,9 +439,12 @@ function update() {
   else if (R.status === 'tally') tallyView();
   else if (R.status === 'result') resultView();
   else finalView();
+  meetView();
+  shelfView();
   peopleView();
   hostView();
   notifView();
+  deadlineTick();
   checkNotices();
   ensurePush();
 
@@ -431,18 +454,27 @@ function update() {
 
 /* ---------- candidatos ---------- */
 const STAGGER = [['0%', 'center'], ['6%', 'start'], ['3%', 'end'], ['9%', 'center'], ['4%', 'start'], ['7%', 'end']];
+function coverImg(url, cls = 'cov') {
+  const u = cleanCover(url);
+  return u ? `<img class="${cls}" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+}
+function synHTML(desc) {
+  return desc ? `<details class="syn"><summary>Sinopse</summary><p>${esc(desc)}</p></details>` : '';
+}
 function candHTML(id, it, i, opts = {}) {
   const h = hue(id + it.title);
   const [w, j] = STAGGER[i % STAGGER.length];
   const initial = esc((it.title.trim()[0] || '?').toUpperCase());
-  const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted'].filter(Boolean).join(' ');
-  const inner = `<span class="art" data-i="${initial}" aria-hidden="true"></span>
-    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}</span>
+  const hasCover = !!cleanCover(it.cover);
+  const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted', hasCover && 'has-cover', opts.disabled && 'off'].filter(Boolean).join(' ');
+  const inner = `<span class="art" data-i="${initial}" aria-hidden="true">${coverImg(it.cover)}</span>
+    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}${synHTML(it.desc)}</span>
+    ${opts.rank ? `<span class="rk">${opts.rank}º</span>` : ''}
     ${opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : ''}
     ${opts.rm ? `<button class="x" data-act="rm" data-id="${esc(id)}" aria-label="Remover indicação">${ico('x', 18)}</button>` : ''}`;
   const style = `--h:${h};--w:${w};--j:${j}`;
   if (opts.button) {
-    return `<button class="${cls}" style="${style}" data-act="vote" data-id="${esc(id)}" ${opts.disabled ? 'disabled' : ''} aria-pressed="${!!opts.voted}">${inner}</button>`;
+    return `<div class="${cls}" style="${style}" role="button" tabindex="${opts.disabled ? -1 : 0}" data-act="vote" data-id="${esc(id)}" aria-disabled="${!!opts.disabled}" aria-pressed="${!!opts.voted}">${inner}</div>`;
   }
   return `<div class="${cls}" style="${style}">${inner}</div>`;
 }
@@ -450,22 +482,32 @@ function candHTML(id, it, i, opts = {}) {
 /* ---------- LOBBY ---------- */
 function lobbyView() {
   const t = TH(), mine = myItem(), items = [...S.items.entries()];
-  put('banner', ['lobby', t.ask], () => `<h2>${esc(t.ask)}</h2>
-    <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê. Quando todo mundo tiver indicado, o host libera a votação.</p>`);
+  const md = MODES[S.room.mode || 'single'] || MODES.single;
+  put('banner', ['lobby', t.ask, md.short], () => `<h2>${esc(t.ask)}</h2>
+    <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê. Quando todo mundo tiver indicado, o host libera a votação.</p>
+    <p class="small"><span class="pill">Votação: ${esc(md.label)}</span></p>`);
   const mineIt = mine ? S.items.get(mine) : null;
   const lost = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
-  put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, S.editing, lost], () => {
+  put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, mineIt?.cover, mineIt?.desc, S.editing, lost, S.room.theme], () => {
     const lostBox = lost ? `<div class="tiebox" role="alert"><h3>Sua indicação foi desclassificada</h3>
       <p class="muted">${esc(disqText(lost))}</p></div>` : '';
     if (mine && !S.editing) {
-      return `<div class="box mine-card"><div><div class="small muted" style="font-weight:700">Sua indicação (só você vê que é sua)</div>
-        <div class="t">${esc(mineIt.title)}</div>${mineIt.note ? `<div class="muted">${esc(mineIt.note)}</div>` : ''}</div>
+      return `<div class="box mine-card">${coverImg(mineIt.cover, 'mcov')}<div style="flex:1;min-width:160px"><div class="small muted" style="font-weight:700">Sua indicação (só você vê que é sua)</div>
+        <div class="t">${esc(mineIt.title)}</div>${mineIt.note ? `<div class="muted">${esc(mineIt.note)}</div>` : ''}
+        ${mineIt.desc ? `<p class="small" style="white-space:pre-line;margin:8px 0 0">${esc(mineIt.desc)}</p>` : `<p class="small muted" style="margin:8px 0 0">Sem sinopse. Toque em Editar pra contar por que você indica.</p>`}</div>
         <button class="btn soft sm" data-act="edit">Editar</button></div>`;
     }
+    const cov = cleanCover(mineIt?.cover);
     return `${lostBox}<form class="box stack" data-form="nominate" autocomplete="off">
       <h3>${mine ? 'Editar sua indicação' : lost ? `Indique outr${t.o} ${esc(t.um)}` : `Indique ${t.o === 'a' ? 'uma' : 'um'} ${esc(t.um)}`}</h3>
-      <label>${esc(t.field)}<input id="n-title" maxlength="120" required placeholder="Ex.: ${esc(t.ex)}" value="${esc(mineIt?.title || '')}"></label>
+      <label>${esc(t.field)} <span class="hint">digite e escolha uma sugestão pra vir com capa e sinopse</span>
+        <input id="n-title" maxlength="120" required placeholder="Ex.: ${esc(t.ex)}" value="${esc(mineIt?.title || '')}" autocomplete="off" aria-autocomplete="list" aria-controls="sugg"></label>
+      <div id="sugg" class="sugg" role="listbox" hidden></div>
+      <div id="n-covbox" class="covbox" ${cov ? '' : 'hidden'}><span id="n-covimg">${coverImg(cov, 'pcov')}</span><button type="button" class="btn ghost sm" data-act="cov-rm">Remover capa</button></div>
+      <input type="hidden" id="n-cover" value="${esc(cov)}">
       <label>${esc(t.note)} <span class="hint">opcional</span><input id="n-note" maxlength="120" placeholder="${t.exNote ? 'Ex.: ' + esc(t.exNote) : ''}" value="${esc(mineIt?.note || '')}"></label>
+      <label>Sinopse <span class="hint">vem preenchida quando dá; edite à vontade e conte por que você indica</span>
+        <textarea id="n-desc" maxlength="2000" rows="4" placeholder="Do que se trata e por que vale a pena…">${esc(mineIt?.desc || '')}</textarea></label>
       <p class="err" id="n-err"></p>
       <div class="row">${mine ? '<button type="button" class="btn ghost" data-act="cancel-edit">Cancelar</button>' : ''}
       <button class="btn" style="flex:1">${mine ? 'Salvar' : 'Indicar'}</button></div>
@@ -585,6 +627,228 @@ async function notify(title, body, opts = {}) {
   };
 }
 
+/* ---------- modos, prazo e datas ---------- */
+const modeOptions = sel => Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+const fmtDate = d => d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDay = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
+const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+const fmtLong = d => d.toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
+function deadlineSelect() {
+  return `<select id="dl-sel" aria-label="Prazo pra votar">
+    <option value="">Sem prazo</option><option value="60">1 hora</option><option value="180">3 horas</option>
+    <option value="720">12 horas</option><option value="1440">24 horas</option><option value="4320">3 dias</option>
+    <option value="10080">1 semana</option><option value="custom">Escolher data e hora…</option></select>
+    <input type="datetime-local" id="dl-custom" hidden aria-label="Data e hora do prazo">`;
+}
+function readDeadline() {
+  const v = $('#dl-sel')?.value || '';
+  if (!v) return null;
+  let ms;
+  if (v === 'custom') {
+    const c = $('#dl-custom')?.value;
+    ms = c ? new Date(c).getTime() : NaN;
+    if (!ms || isNaN(ms)) throw new UserErr('Escolha a data e a hora do prazo.');
+  } else ms = Date.now() + Number(v) * 60000;
+  if (ms < Date.now() + 60000) throw new UserErr('O prazo precisa ser no futuro.');
+  return Timestamp.fromMillis(ms);
+}
+function countdownText(ms) {
+  const d = ms - Date.now();
+  if (d <= 0) return 'Prazo encerrado, fechando a votação…';
+  const m = Math.ceil(d / 60000), h = Math.floor(m / 60), dd = Math.floor(h / 24);
+  const left = dd >= 1 ? `${dd}d ${h % 24}h` : h >= 1 ? `${h}h ${m % 60}min` : `${m} min`;
+  return `Fecha em ${left} (${fmtDate(new Date(ms))})`;
+}
+let tickT;
+function deadlineTick() {
+  if (!tickT) tickT = setInterval(deadlineTick, 15000);
+  const R = S.room;
+  const el = document.getElementById('countdown');
+  if (el) el.textContent = countdownText(+el.dataset.dl);
+  // passou do prazo: qualquer celular na sala fecha a votação (as regras conferem a hora no servidor)
+  const dl = R?.deadline?.toMillis?.();
+  if (R && R.status === 'voting' && dl && Date.now() > dl + 3000 && !S.closing && S.code) {
+    S.closing = true;
+    updateDoc(rref(), { status: 'tally' }).catch(() => {}).finally(() => setTimeout(() => { S.closing = false; }, 20000));
+  }
+}
+
+/* ---------- encontro ---------- */
+function meetInfo() {
+  const R = S.room;
+  if (!R.meet?.at?.toDate) return null;
+  const start = R.meet.at.toDate(), end = new Date(start.getTime() + 2 * 3600e3);
+  return { start, end, place: R.meet.place || '', title: `${R.name}: ${titleOf(R.winner)}`, details: `Escolhido no Votaí. ${linkFor(S.code)}` };
+}
+const icsDate = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+function gcalLink(m) {
+  const u = new URL('https://calendar.google.com/calendar/render');
+  u.searchParams.set('action', 'TEMPLATE'); u.searchParams.set('text', m.title);
+  u.searchParams.set('dates', `${icsDate(m.start)}/${icsDate(m.end)}`);
+  u.searchParams.set('details', m.details); if (m.place) u.searchParams.set('location', m.place);
+  return u.toString();
+}
+function downloadICS() {
+  const m = meetInfo(); if (!m) return;
+  const e = x => String(x).replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Votai//PT-BR', 'BEGIN:VEVENT',
+    `UID:${S.code}-${icsDate(m.start)}@votai`, `DTSTAMP:${icsDate(new Date())}`, `DTSTART:${icsDate(m.start)}`, `DTEND:${icsDate(m.end)}`,
+    `SUMMARY:${e(m.title)}`, `DESCRIPTION:${e(m.details)}`, m.place ? `LOCATION:${e(m.place)}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = 'encontro-votai.ics'; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const toLocalInput = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+function meetView() {
+  const R = S.room;
+  const show = R.winner && (R.status === 'done' || (R.status === 'result'));
+  const m = show ? meetInfo() : null;
+  const editing = show && isHost() && (!m || S.meetEdit);
+  put('meet', [show, m && m.start.getTime(), m?.place, editing, R.winner, titleOf(R.winner)], () => {
+    if (!show) return '';
+    if (editing) {
+      const def = m ? m.start : new Date(Date.now() + 7 * 86400e3);
+      if (!m) def.setHours(19, 0, 0, 0);
+      return `<form class="box stack" data-form="meet" autocomplete="off" style="margin-top:16px">
+        <h3>📅 ${m ? 'Mudar o encontro' : 'Marcar o encontro'}</h3>
+        <p class="small muted" style="margin:0">Todo mundo recebe um aviso e pode adicionar na agenda.</p>
+        <label>Data e hora<input type="datetime-local" id="m-at" required value="${toLocalInput(def)}"></label>
+        <label>Local <span class="hint">opcional</span><input id="m-place" maxlength="120" placeholder="Ex.: Café da esquina, ou link da chamada" value="${esc(m?.place || '')}"></label>
+        <p class="err"></p>
+        <div class="row">${m ? '<button type="button" class="btn ghost" data-act="meet-cancel">Cancelar</button>' : ''}<button class="btn" style="flex:1">Salvar encontro</button></div>
+      </form>`;
+    }
+    if (!m) return '';
+    return `<div class="box meet" style="margin-top:16px"><div class="kick">📅 Encontro marcado</div>
+      <h3 style="margin:6px 0">${esc(titleOf(R.winner))}</h3>
+      <p style="margin:0"><b>${esc(cap(fmtLong(m.start)))}</b></p>
+      ${m.place ? `<p class="muted" style="margin:4px 0 0">📍 ${esc(m.place)}</p>` : ''}
+      <div class="row" style="margin-top:12px"><a class="btn sm" href="${esc(gcalLink(m))}" target="_blank" rel="noopener">Google Agenda</a>
+      <button class="btn soft sm" data-act="ics">Baixar pra agenda (.ics)</button>
+      ${isHost() ? '<button class="btn ghost sm" data-act="meet-edit">Mudar</button>' : ''}</div></div>`;
+  });
+}
+
+/* ---------- estante do clube ---------- */
+function shelfView() {
+  const list = [...S.shelf.entries()];
+  const host = isHost();
+  put('shelf', [list.map(([k, v]) => [k, v.title, v.cover, v.at?.toMillis?.()]), host, S.room.theme], () => !list.length ? '' : `
+    <div class="section-h"><h3>📚 Estante do clube</h3><span class="muted small">${plural(list.length, 'escolhido', 'escolhidos')}</span></div>
+    <div class="shelf">${list.map(([id, x]) => `<div class="sh" style="--h:${hue(id + x.title)}">
+      <div class="sh-cov">${coverImg(x.cover) || `<span>${esc((x.title.trim()[0] || '?').toUpperCase())}</span>`}</div>
+      <b>${esc(x.title)}</b>${x.at?.toDate ? `<small>${esc(fmtDay(x.at.toDate()))}</small>` : ''}
+      ${host ? `<button class="sh-x" data-act="shelf-rm" data-id="${esc(id)}" aria-label="Tirar da estante">${ico('x', 14)}</button>` : ''}</div>`).join('')}</div>
+    <p class="small muted" style="margin:6px 0 0">O que já está na estante não pode ser indicado de novo.</p>`);
+}
+
+/* ---------- capas e sugestões (APIs públicas e grátis) ---------- */
+async function fetchJSON(url, ms = 7000) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('http ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+const enc = encodeURIComponent;
+function uniq(list) {
+  const seen = new Set();
+  return list.filter(x => { const k = norm(x.title) + '|' + norm(x.note); if (!x.title || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+}
+async function searchGoogleBooks(q) {
+  const j = await fetchJSON(`https://www.googleapis.com/books/v1/volumes?q=${enc(q)}&maxResults=10&printType=books`);
+  return uniq((j.items || []).map(it => {
+    const v = it.volumeInfo || {};
+    const year = (v.publishedDate || '').slice(0, 4);
+    return {
+      title: cleanText((v.title || '') + (v.subtitle ? `: ${v.subtitle}` : ''), 120),
+      note: cleanText([(v.authors || []).join(', '), year].filter(Boolean).join(' · '), 120),
+      cover: cleanCover((v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '').replace('&edge=curl', '')),
+      desc: String(v.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000),
+    };
+  }));
+}
+async function searchOpenLibrary(q) {
+  const j = await fetchJSON(`https://openlibrary.org/search.json?q=${enc(q)}&limit=10&fields=title,author_name,cover_i,first_publish_year`);
+  return uniq((j.docs || []).map(d => ({
+    title: cleanText(d.title, 120),
+    note: cleanText([(d.author_name || []).slice(0, 2).join(', '), d.first_publish_year].filter(Boolean).join(' · '), 120),
+    cover: d.cover_i ? cleanCover(`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`) : '',
+    desc: '',
+  })));
+}
+async function searchITunes(q) {
+  const base = `https://itunes.apple.com/search?term=${enc(q)}&media=music&country=BR&limit=5`;
+  const [al, so] = await Promise.all([fetchJSON(base + '&entity=album').catch(() => ({})), fetchJSON(base + '&entity=song').catch(() => ({}))]);
+  const art = u => cleanCover(String(u || '').replace(/\/\d+x\d+bb\./, '/300x300bb.'));
+  return uniq([
+    ...(al.results || []).map(r => ({ title: cleanText(r.collectionName, 120), note: cleanText(`${r.artistName} · álbum${r.releaseDate ? ' · ' + r.releaseDate.slice(0, 4) : ''}`, 120), cover: art(r.artworkUrl100), desc: '' })),
+    ...(so.results || []).map(r => ({ title: cleanText(r.trackName, 120), note: cleanText(`${r.artistName} · ${r.collectionName || 'música'}`, 120), cover: art(r.artworkUrl100), desc: '' })),
+  ]);
+}
+async function searchWikipedia(q, hint) {
+  const u = `https://pt.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${enc((q + ' ' + hint).trim())}&gsrlimit=6`
+    + `&prop=pageimages%7Cextracts%7Cdescription&piprop=thumbnail&pithumbsize=400&exintro=1&explaintext=1&exsentences=5&exlimit=max`;
+  const j = await fetchJSON(u);
+  const pages = Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+  return uniq(pages.map(p => ({
+    title: cleanText(p.title, 120),
+    note: cleanText(p.description || '', 120),
+    cover: cleanCover(p.thumbnail?.source || ''),
+    desc: String(p.extract || '').replace(/\s+/g, ' ').trim().slice(0, 2000),
+  })));
+}
+function mockSearch(q) {
+  return Promise.resolve([
+    { title: q + ' (edição de teste)', note: 'Autor Teste · 2001', cover: 'https://covers.openlibrary.org/b/id/1-M.jpg', desc: 'Sinopse automática de teste para ' + q + '.' },
+    { title: q + ' volume 2', note: 'Outro Autor', cover: '', desc: '' },
+  ]);
+}
+async function searchWorks(theme, q) {
+  if (EMU && params.has('mocksearch')) return mockSearch(q);
+  if (theme === 'livros') {
+    try { const r = await searchGoogleBooks(q); if (r.length) return r; } catch {}
+    return searchOpenLibrary(q).catch(() => []);
+  }
+  if (theme === 'musicas') return searchITunes(q).catch(() => []);
+  const hint = { filmes: 'filme', series: 'série', jogos: 'jogo eletrônico' }[theme] || '';
+  try { const r = await searchWikipedia(q, hint); if (r.length || !hint) return r; } catch {}
+  return searchWikipedia(q, '').catch(() => []);
+}
+let suggTimer, suggSeq = 0, suggList = [];
+function hideSugg() { suggSeq++; const b = $('#sugg'); if (b) { b.hidden = true; b.innerHTML = ''; } }
+async function runSuggest(q) {
+  const my = ++suggSeq;
+  const box = $('#sugg'); if (!box) return;
+  box.hidden = false; box.innerHTML = '<div class="sg-msg">Procurando capas…</div>';
+  let list = [];
+  try { list = await searchWorks(S.room.theme, q); } catch {}
+  const b2 = $('#sugg');
+  if (my !== suggSeq || !b2) return;
+  suggList = list;
+  b2.innerHTML = list.length
+    ? list.map((x, i) => `<button type="button" class="sg" role="option" data-act="pick" data-i="${i}">
+        <span class="sg-c">${coverImg(x.cover) || ico(S.room.theme, 20)}</span>
+        <span class="sg-t"><b>${esc(x.title)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></button>`).join('')
+      + `<button type="button" class="sg-close" data-act="sugg-close">Não achou? É só seguir digitando e indicar sem capa</button>`
+    : '<div class="sg-msg">Nada encontrado. Pode indicar assim mesmo, sem capa.</div>';
+}
+function setCover(u) {
+  u = cleanCover(u);
+  const inp = $('#n-cover'); if (inp) inp.value = u;
+  const box = $('#n-covbox'); if (box) box.hidden = !u;
+  const img = $('#n-covimg'); if (img) img.innerHTML = coverImg(u, 'pcov');
+}
+function pickSuggestion(i) {
+  const x = suggList[i]; if (!x) return;
+  $('#n-title').value = x.title;
+  if (x.note) $('#n-note').value = x.note;
+  setCover(x.cover);
+  const d = $('#n-desc');
+  if (d && x.desc && (!d.value.trim() || d.dataset.auto === '1')) { d.value = x.desc; d.dataset.auto = '1'; }
+  hideSugg();
+  toast(x.cover ? 'Capa e dados preenchidos! Edite o que quiser.' : 'Dados preenchidos! Edite o que quiser.');
+}
+
 /* ---------- push (app fechado) ---------- */
 const pushOK = () => !!PUSH && 'serviceWorker' in navigator && 'PushManager' in window && notifOK() && Notification.permission === 'granted';
 const b64uToBytes = str => { const s = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4); const b = atob(s); return Uint8Array.from(b, c => c.charCodeAt(0)); };
@@ -661,24 +925,32 @@ function votingView() {
   const votedN = elig.filter(k => S.voted.get(k) === R.round).length;
   const total = elig.length;
   const pct = total ? Math.round(votedN / total * 100) : 0;
-  const mv = myVote();
+  const mvs = myVotes(), vm = vmodeNow();
   const title = kind === 'minerva' ? 'Voto de minerva' : kind === 'desempate' ? 'Desempate' : 'Votação aberta';
+  const how = vm === 'multi' ? `Escolha até 3 ${t.uns}: toque pra marcar ou desmarcar.`
+    : vm === 'rank' ? `Monte seu ranking: toque na ordem (1º, 2º e 3º lugar). 1º vale 3 pontos, 2º vale 2 e 3º vale 1.`
+    : `Vote em 1 ${t.um}.`;
   const desc = kind === 'minerva'
     ? `Deu empate. Quem não votou ${R.cands.length > 2 ? 'em nenhum dos empatados' : 'em nenhum dos dois empatados'} decide agora.`
     : kind === 'desempate' ? 'Nova votação só entre os empatados. Todo mundo vota de novo.'
-    : `Vote em 1 ${t.um}. Você não pode votar no seu. Dá pra trocar o voto até o host finalizar.`;
-  put('banner', ['voting', R.round, kind, votedN, total, iCan, mv, R.elig, [...S.nicks.keys()].length], () => `
+    : `${how} Você não pode votar no seu. Dá pra mudar até a votação fechar.`;
+  const mineTxt = !mvs.length ? '' : vm === 'rank' ? mvs.map((id, i) => `${i + 1}º ${titleOf(id)}`).join(' · ') : mvs.map(titleOf).join(', ');
+  const dl = R.deadline?.toMillis?.() || null;
+  put('banner', ['voting', R.round, kind, votedN, total, iCan, mvs, R.elig, [...S.nicks.keys()].length, vm, dl], () => `
     <h2>${title}</h2><p>${esc(desc)}</p>
     ${kind === 'minerva' ? `<div class="chips">${R.elig.map(k => `<span>${esc(nickOf(k))}</span>`).join('')}</div>` : ''}
+    ${dl ? `<p class="deadline">⏰ <span id="countdown" data-dl="${dl}">${esc(countdownText(dl))}</span></p>` : ''}
     <div class="progress" aria-hidden="true"><i style="width:${pct}%"></i></div>
-    <p class="small"><b>${votedN} de ${total}</b> já ${votedN === 1 ? 'votou' : 'votaram'}${iCan ? (mv ? ` · seu voto: <b>${esc(titleOf(mv))}</b>` : ' · falta você!') : ' · você não vota nesta rodada'}</p>`);
+    <p class="small"><b>${votedN} de ${total}</b> já ${votedN === 1 ? 'votou' : 'votaram'}${iCan ? (mvs.length ? ` · seu voto: <b>${esc(mineTxt)}</b>` : ' · falta você!') : ' · você não vota nesta rodada'}</p>`);
   put('mine', 'empty', () => '');
   const mine = myItem() || S.secret?.item;
-  put('board', ['voting', R.round, R.cands, R.cands.map(c => S.items.get(c)?.title), mv, mine, iCan], () => `
+  put('board', ['voting', R.round, R.cands, R.cands.map(c => [S.items.get(c)?.title, S.items.get(c)?.cover, S.items.get(c)?.desc]), mvs, mine, iCan, vm], () => `
+    ${vm !== 'single' && iCan ? `<p class="small muted" style="margin:12px 0 0">${vm === 'rank' ? 'Toque de novo pra tirar do ranking.' : `Marcados: ${mvs.length} de 3.`}</p>` : ''}
     <div class="cands" style="margin-top:12px">${R.cands.map((id, i) => {
       const it = S.items.get(id) || { title: '(removido)', note: '' };
-      const own = id === mine;
-      return candHTML(id, it, i, { button: true, disabled: !iCan || own, voted: id === mv, mine: own, tag: own ? 'sua indicação' : id === mv ? 'seu voto' : '' });
+      const own = id === mine, pos = mvs.indexOf(id);
+      const tag = own ? 'sua indicação' : pos >= 0 ? (vm === 'rank' ? '' : 'seu voto') : '';
+      return candHTML(id, it, i, { button: true, disabled: !iCan || own, voted: pos >= 0, mine: own, tag, rank: vm === 'rank' && pos >= 0 ? pos + 1 : 0 });
     }).join('')}</div>`);
 }
 
@@ -705,11 +977,16 @@ async function runTally() {
     const eligSet = R.elig ? new Set(R.elig) : null;
     const counts = Object.fromEntries(R.cands.map(c => [c, 0]));
     const byK = {};
+    const vm = R.vmode || 'single';
     bs.forEach(d => {
       const b = d.data();
-      if (b.r !== round || !(b.item in counts)) return;
+      if (b.r !== round) return;
       if (eligSet && !eligSet.has(d.id)) return;
-      counts[b.item]++; byK[d.id] = b.item;
+      let list = Array.isArray(b.items) ? b.items : (b.item ? [b.item] : []);
+      list = [...new Set(list)].filter(x => x in counts).slice(0, vm === 'single' ? 1 : 3);
+      if (!list.length) return;
+      list.forEach((x, i) => { counts[x] += vm === 'rank' ? 3 - i : 1; });
+      byK[d.id] = list;
     });
     const base = cr.base || null;
     const totals = Object.fromEntries(R.cands.map(c => [c, counts[c] + (base?.[c] || 0)]));
@@ -719,7 +996,7 @@ async function runTally() {
     if (tied.length === 1) { winner = tied[0]; method = cr.kind; }
     else if (cr.kind !== 'minerva') {
       // quem NÃO votou em nenhum dos empatados (inclui quem não votou) -> pode dar o voto de minerva
-      L = members.filter(k => !(byK[k] && tied.includes(byK[k]))).sort((a, b) => a.localeCompare(b));
+      L = members.filter(k => !(byK[k] && byK[k].some(x => tied.includes(x)))).sort((a, b) => a.localeCompare(b));
     }
     const fresh = await getDoc(rref());
     if (fresh.exists() && fresh.data().status === 'tally' && fresh.data().round === round) {
@@ -740,11 +1017,12 @@ function resultsHTML(rd) {
   const ids = rd.cands.slice().sort((a, b) => (rd.totals[b] - rd.totals[a]) || titleOf(a).localeCompare(titleOf(b)));
   const max = Math.max(1, ...ids.map(i => rd.totals[i]));
   const isMin = rd.kind === 'minerva';
+  const pts = rd.unit === 'pts';
   return `<div class="res">${ids.map(id => {
     const v = rd.totals[id], win = rd.winner === id, tie = !rd.winner && rd.tied.includes(id);
     const sub = isMin ? `${rd.base?.[id] || 0} da votação anterior + ${rd.counts[id]} de minerva` : '';
-    return `<div class="r ${win ? 'win' : ''} ${tie ? 'tie' : ''}"><div class="hd"><span class="t">${esc(titleOf(id))}</span>
-      <span class="c">${plural(v, 'voto', 'votos')}</span></div>
+    return `<div class="r ${win ? 'win' : ''} ${tie ? 'tie' : ''}"><div class="hd">${coverImg(S.items.get(id)?.cover, 'rcov')}<span class="t">${esc(titleOf(id))}</span>
+      <span class="c">${pts ? plural(v, 'ponto', 'pontos') : plural(v, 'voto', 'votos')}</span></div>
       <div class="bar"><i style="width:${Math.round(v / max * 100)}%"></i></div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
   }).join('')}</div>`;
 }
@@ -762,9 +1040,11 @@ function winnerCard(id, method) {
     : method === 'minerva' ? 'Decidido no voto de minerva'
     : method === 'desempate' ? 'Decidido na votação de desempate' : 'Mais votad' + t.o;
   const it = S.items.get(id);
-  return `<div class="winner"><div class="art-big">${ico(S.room.theme, 44)}</div>
+  const cov = cleanCover(it?.cover);
+  return `<div class="winner">${cov ? coverImg(cov, 'wcov') : `<div class="art-big">${ico(S.room.theme, 44)}</div>`}
     <div class="kick" style="margin-top:12px">${esc(how)}</div>
-    <div class="w">${esc(titleOf(id))}</div>${it?.note ? `<div class="muted">${esc(it.note)}</div>` : ''}</div>`;
+    <div class="w">${esc(titleOf(id))}</div>${it?.note ? `<div class="muted">${esc(it.note)}</div>` : ''}
+    ${it?.desc ? `<details class="syn" style="text-align:left;max-width:560px;margin:12px auto 0"><summary>Sinopse</summary><p>${esc(it.desc)}</p></details>` : ''}</div>`;
 }
 function resultView() {
   const R = S.room, rd = curRound(), t = TH();
@@ -773,7 +1053,7 @@ function resultView() {
   put('banner', ['result', R.round, R.winner, rd.voters], () => R.winner
     ? `<h2>Temos ${t.o === 'a' ? 'uma vencedora' : 'um vencedor'}!</h2><p>${plural(rd.voters, 'pessoa votou', 'pessoas votaram')} nesta rodada.</p>`
     : `<h2>Deu empate!</h2><p>${plural(rd.voters, 'pessoa votou', 'pessoas votaram')} nesta rodada.</p>`);
-  put('board', ['result', R.round, R.winner, R.method, rd, [...S.nicks.entries()].map(([k, n]) => k + n.nick), [...S.items.keys()]], () => {
+  put('board', ['result', R.round, R.winner, R.method, rd, [...S.nicks.entries()].map(([k, n]) => k + n.nick), [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length)], () => {
     let tie = '';
     if (!R.winner) {
       const nm = rd.tied.map(id => `<b>${esc(titleOf(id))}</b>`);
@@ -789,7 +1069,7 @@ function resultView() {
       }
     }
     return (R.winner ? winnerCard(R.winner, R.method) : tie) +
-      `<div class="section-h"><h3>Votos de cada ${esc(t.um)}</h3><span class="small muted">sem mostrar quem votou</span></div>` +
+      `<div class="section-h"><h3>${rd.unit === 'pts' ? 'Pontos' : 'Votos'} de cada ${esc(t.um)}</h3><span class="small muted">sem mostrar quem votou</span></div>` +
       resultsHTML(rd) + historyHTML(true) +
       (R.winner && !isHost() ? '<p class="small muted" style="margin-top:14px">Aguardando o host encerrar a sessão.</p>' : '');
   });
@@ -806,7 +1086,7 @@ function finalHTML() {
 function finalView() {
   put('banner', ['done'], () => `<h2>Sessão encerrada</h2><p>Escolha feita! ${isHost() ? 'Você pode começar uma nova sessão nesta mesma sala.' : ''}</p>`);
   put('mine', 'empty', () => '');
-  put('board', ['done', S.room.winner, S.room.rounds, [...S.items.keys()]], finalHTML);
+  put('board', ['done', S.room.winner, S.room.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length)], finalHTML);
 }
 
 /* ---------- participantes ---------- */
@@ -822,7 +1102,9 @@ function hostView() {
   const R = S.room;
   if (!isHost()) return put('host', 'empty', () => '');
   const cr = curRound(), nItems = S.items.size;
-  const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals];
+  const notVoted = R.status === 'voting' ? eligibleKeys().filter(k => S.voted.get(k) !== R.round).length : 0;
+  const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals, R.mode, R.deadline?.toMillis?.(), notVoted > 0, !!PUSH];
+  setTimeout(() => { const n = document.getElementById('poke-n'); if (n) n.textContent = notVoted; }, 0);
   put('host', sig, () => {
     const lbl = `<div class="lbl">${ico('crown', 14)} Controles do host</div>`;
     if (R.status === 'lobby') {
@@ -830,12 +1112,20 @@ function hostView() {
         <form class="stack" data-form="settings" autocomplete="off" style="margin-top:10px">
           <label>Nome da sala<input id="s-name" maxlength="60" value="${esc(R.name)}" required></label>
           <label>Tema<select id="s-theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${k === R.theme ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
+          <label>Como votar<select id="s-mode">${modeOptions(R.mode || 'single')}</select></label>
           <button class="btn soft">Salvar</button></form></details>
-        <div class="hostbar">${lbl}<button class="btn block" data-act="open" ${nItems >= 2 ? '' : 'disabled'}>Liberar votação</button>
+        <div class="hostbar">${lbl}
+        <label class="dlrow">Prazo pra votar ${deadlineSelect()}</label>
+        <button class="btn block" data-act="open" ${nItems >= 2 ? '' : 'disabled'}>Liberar votação</button>
         ${nItems < 2 ? '<p class="small muted" style="margin:0">Precisa de pelo menos 2 indicações.</p>' : ''}</div>`;
     }
     if (R.status === 'voting') {
-      return `<div class="hostbar">${lbl}<button class="btn block" data-act="close">Finalizar votação e ver resultado</button>
+      const dl = R.deadline?.toMillis?.();
+      return `<div class="hostbar">${lbl}
+        ${PUSH && notVoted ? `<button class="btn soft block" data-act="poke">👀 Cutucar quem não votou (<span id="poke-n">${notVoted}</span>)</button>` : ''}
+        <button class="btn block" data-act="close">Finalizar votação e ver resultado</button>
+        <details class="cfg"><summary class="small">${dl ? 'Mudar o prazo' : 'Colocar prazo'}</summary>
+          <div class="row" style="margin-top:6px">${deadlineSelect()}<button class="btn soft sm" data-act="set-deadline">Salvar prazo</button></div></details>
         <button class="btn ghost block sm" data-act="cancel">Cancelar votação</button></div>`;
     }
     if (R.status === 'result' && cr?.totals) {
@@ -854,20 +1144,24 @@ function hostView() {
 }
 
 /* ================= ações ================= */
-async function nominate(titleRaw, noteRaw) {
+async function nominate(titleRaw, noteRaw, coverRaw, descRaw) {
   const title = cleanText(titleRaw, 120), note = cleanText(noteRaw, 120);
+  const cover = cleanCover(coverRaw);
+  const desc = String(descRaw || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 2000);
   if (!title) throw new UserErr('Escreva sua indicação.');
   const mine = myItem();
   const dup = [...S.items.entries()].find(([id, it]) => id !== mine && norm(it.title) === norm(title));
   if (dup) throw new UserErr('Alguém já indicou isso. Escolha outra opção.');
+  const past = [...S.shelf.values()].find(x => norm(x.title) === norm(title));
+  if (past) throw new UserErr(`O clube já escolheu "${past.title}"${past.at?.toDate ? ' em ' + fmtDate(past.at.toDate()) : ''}. Está na estante! Escolha outr${TH().o}.`);
   if (mine) {
-    await updateDoc(rref('items', mine), { title, note });
+    await updateDoc(rref('items', mine), { title, note, cover, desc });
     S.editing = false;
     toast('Indicação atualizada.');
   } else {
     const ref = doc(rcol('items'));
     const b = writeBatch(db);
-    b.set(ref, { title, note, at: serverTimestamp() });
+    b.set(ref, { title, note, cover, desc, at: serverTimestamp() });
     b.set(rref('secret', S.myK), { item: ref.id });
     await b.commit();
     toast('Indicação enviada!');
@@ -878,13 +1172,32 @@ async function nominate(titleRaw, noteRaw) {
 async function vote(id) {
   const R = S.room;
   if (R.status !== 'voting') return;
+  if (R.elig && !R.elig.includes(S.myK)) return;
   if (id === (myItem() || S.secret?.item)) return toast('Você não pode votar na sua indicação.');
-  if (myVote() === id) return toast('Seu voto já está aqui.');
+  const vm = vmodeNow();
+  let list = myVotes();
+  if (vm === 'single') {
+    if (list[0] === id) return toast('Seu voto já está aqui.');
+    list = [id];
+  } else if (list.includes(id)) {
+    list = list.filter(x => x !== id);
+  } else {
+    if (list.length >= 3) return toast(vm === 'rank' ? 'Seu ranking já tem 3. Toque num deles pra tirar.' : 'Você já marcou 3. Desmarque um pra trocar.');
+    list = [...list, id];
+  }
   const b = writeBatch(db);
-  b.set(rref('ballots', S.myK), { item: id, r: R.round });
-  b.set(rref('voted', S.myK), { r: R.round });
+  if (!list.length) {
+    b.delete(rref('ballots', S.myK));
+    b.delete(rref('voted', S.myK));
+  } else {
+    b.set(rref('ballots', S.myK), vm === 'single' ? { item: list[0], r: R.round } : { items: list, r: R.round });
+    b.set(rref('voted', S.myK), { r: R.round });
+  }
   const p = b.commit();
-  toast(`Voto registrado: ${titleOf(id)}`);
+  if (vm === 'single') toast(`Voto registrado: ${titleOf(id)}`);
+  else if (!list.length) toast('Voto removido.');
+  else if (vm === 'rank') toast(list.map((x, i) => `${i + 1}º ${titleOf(x)}`).join(' · '));
+  else toast(`Marcados: ${list.length} de 3`);
   await p;
 }
 
@@ -896,7 +1209,19 @@ async function hostAction(act) {
     const missing = [...S.nicks.keys()].length - cands.length;
     if (missing > 0 && !await ask('Liberar a votação?', `${plural(missing, 'pessoa ainda não indicou', 'pessoas ainda não indicaram')}. Depois de liberar, ninguém mais pode indicar.`, 'Liberar')) return;
     const round = R.round + 1;
-    await updateDoc(rref(), { status: 'voting', round, cands, elig: null, rounds: [{ r: round, kind: 'geral', cands, elig: null, base: null }], winner: null, method: null });
+    const vm = R.mode || 'single';
+    const deadline = readDeadline();
+    await updateDoc(rref(), { status: 'voting', round, cands, elig: null, vmode: vm, deadline, rounds: [{ r: round, kind: 'geral', cands, elig: null, base: null, vmode: vm, unit: vm === 'rank' ? 'pts' : 'votos' }], winner: null, method: null });
+  } else if (act === 'set-deadline') {
+    const deadline = readDeadline();
+    await updateDoc(rref(), { deadline });
+    toast(deadline ? 'Prazo salvo.' : 'Prazo removido.');
+  } else if (act === 'poke') {
+    const token = await auth.currentUser.getIdToken();
+    const r = await fetch(PUSH + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: S.code, type: 'poke', token }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.skipped === 'aguarde') toast('Você cutucou há pouco. Espere uns minutos pra cutucar de novo.');
+    else toast(`Cutucada enviada! ${j.sent ? `(${plural(j.sent, 'celular', 'celulares')})` : '(quem não ativou as notificações não recebe)'}`);
   } else if (act === 'close') {
     const elig = eligibleKeys(), votedN = elig.filter(k => S.voted.get(k) === R.round).length;
     const msg = votedN < elig.length ? `Ainda ${plural(elig.length - votedN, 'pessoa não votou', 'pessoas não votaram')}.` : 'Todo mundo já votou.';
@@ -914,11 +1239,11 @@ async function hostAction(act) {
   } else if (act === 'minerva') {
     const base = Object.fromEntries(cr.tied.map(c => [c, cr.totals[c]]));
     const round = R.round + 1;
-    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: cr.L, rounds: [...R.rounds, { r: round, kind: 'minerva', cands: cr.tied, elig: cr.L, base }], winner: null, method: null });
+    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: cr.L, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'minerva', cands: cr.tied, elig: cr.L, base, vmode: 'single', unit: cr.unit || 'votos' }], winner: null, method: null });
     pushNotify({ type: 'minerva' });
   } else if (act === 'revote') {
     const round = R.round + 1;
-    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: null, rounds: [...R.rounds, { r: round, kind: 'desempate', cands: cr.tied, elig: null, base: null }], winner: null, method: null });
+    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: null, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'desempate', cands: cr.tied, elig: null, base: null, vmode: 'single', unit: 'votos' }], winner: null, method: null });
   } else if (act === 'draw') {
     if (!await ask('Sortear o vencedor?', 'O sistema escolhe aleatoriamente um dos empatados.', 'Sortear')) return;
     const pick = cr.tied[randIndex(cr.tied.length)];
@@ -926,24 +1251,60 @@ async function hostAction(act) {
     rounds[rounds.length - 1] = { ...cr, winner: pick, drawn: pick };
     await updateDoc(rref(), { rounds, winner: pick, method: 'sorteio' });
   } else if (act === 'finish') {
-    if (!await ask('Encerrar a sessão?', 'O resultado fica salvo e ninguém mais vota.', 'Encerrar')) return;
-    await updateDoc(rref(), { status: 'done' });
+    if (!await ask('Encerrar a sessão?', 'O vencedor vai pra estante do clube e ninguém mais vota.', 'Encerrar')) return;
+    const w = S.items.get(R.winner) || {};
+    const b = writeBatch(db);
+    b.update(rref(), { status: 'done' });
+    b.set(rref('shelf', R.winner), { title: w.title || titleOf(R.winner), note: w.note || '', cover: cleanCover(w.cover), desc: String(w.desc || '').slice(0, 2000), method: String(R.method || '').slice(0, 20), at: serverTimestamp() });
+    try { await b.commit(); }
+    catch (err) { if (err.code !== 'permission-denied') throw err; await updateDoc(rref(), { status: 'done' }); }
   } else if (act === 'reset') {
     if (!await ask('Começar uma nova sessão?', 'As indicações e os resultados atuais serão apagados. As pessoas continuam na sala.', 'Nova sessão', true)) return;
     const b = writeBatch(db);
-    b.update(rref(), { status: 'lobby', cands: [], elig: null, rounds: [], winner: null, method: null });
+    b.update(rref(), { status: 'lobby', cands: [], elig: null, rounds: [], winner: null, method: null, deadline: null, meet: null, vmode: R.mode || 'single' });
     for (const id of S.items.keys()) b.delete(rref('items', id));
     await b.commit();
   }
 }
 
-async function share() {
+async function shareLink() {
   const url = linkFor(S.code), text = `Entra na sala "${S.room.name}" no Votaí (código ${S.code})`;
   if (navigator.share) {
     try { await navigator.share({ title: 'Votaí', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   try { await navigator.clipboard.writeText(url); toast('Link copiado!'); }
   catch { await ask('Link da sala', url, 'Ok'); }
+}
+let qrLib;
+function loadQR() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (!qrLib) qrLib = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    sc.onload = () => res(window.qrcode); sc.onerror = () => { qrLib = null; rej(new Error('qr')); };
+    document.head.appendChild(sc);
+  });
+  return qrLib;
+}
+async function share() {
+  const url = linkFor(S.code);
+  const el = $('#alert');
+  el.innerHTML = `<div class="m" style="text-align:center"><h3>Convidar pra sala</h3>
+    <div id="qrbox" class="qrbox"><div class="spin"></div></div>
+    <p style="margin:0">Código <b style="letter-spacing:.15em;font-size:20px">${esc(S.code)}</b></p>
+    <p class="small muted" style="word-break:break-all;margin:0">${esc(url)}</p>
+    <div class="row" style="justify-content:center"><button class="btn" data-r="share">Compartilhar link</button><button class="btn ghost" data-r="1">Fechar</button></div></div>`;
+  el.classList.add('on');
+  el.onclick = e => {
+    const b = e.target.closest('[data-r]');
+    if (b?.dataset.r === 'share') { shareLink(); return; }
+    if (b || e.target === el) { el.classList.remove('on'); el.innerHTML = ''; el.onclick = null; }
+  };
+  try {
+    const qrcode = await loadQR();
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    const box = $('#qrbox'); if (box) box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  } catch { const box = $('#qrbox'); if (box) box.innerHTML = '<p class="small muted">Não deu pra gerar o QR agora. Use o link.</p>'; }
 }
 
 /* ================= eventos ================= */
@@ -964,7 +1325,25 @@ app.addEventListener('click', e => {
   if (act === 'share') { share(); return; }
   if (act === 'edit') { S.editing = true; update(); setTimeout(() => $('#n-title')?.focus(), 0); return; }
   if (act === 'cancel-edit') { S.editing = false; update(); return; }
-  if (act === 'vote') { if (!el.disabled) vote(el.dataset.id).catch(err => toast(errMsg(err))); return; }
+  if (act === 'vote') {
+    if (e.target.closest('details')) return; // abrir a sinopse não vota
+    if (el.getAttribute('aria-disabled') === 'true') return;
+    vote(el.dataset.id).catch(err => toast(errMsg(err))); return;
+  }
+  if (act === 'pick') { pickSuggestion(+el.dataset.i); return; }
+  if (act === 'sugg-close') { hideSugg(); $('#n-note')?.focus(); return; }
+  if (act === 'cov-rm') { setCover(''); return; }
+  if (act === 'ics') { downloadICS(); return; }
+  if (act === 'meet-edit') { S.meetEdit = true; update(); return; }
+  if (act === 'meet-cancel') { S.meetEdit = false; update(); return; }
+  if (act === 'shelf-rm') {
+    guarded(null, async () => {
+      const x = S.shelf.get(el.dataset.id);
+      if (!await ask('Tirar da estante?', `"${x?.title || ''}" sai da estante do clube.`, 'Tirar', true)) return;
+      const b = writeBatch(db); b.delete(rref('shelf', el.dataset.id)); await b.commit();
+    });
+    return;
+  }
   if (act === 'rm' || act === 'disq') {
     e.stopPropagation();
     const id = el.dataset.id, title = titleOf(id), t = TH(), who = seenBy(id);
@@ -1009,11 +1388,26 @@ app.addEventListener('click', e => {
   }
   if (act === 'install') { doInstall(); return; }
   if (act === 'notif-no') { try { localStorage.setItem('votai:notif-off', '1'); } catch {} update(); return; }
-  if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset'].includes(act)) guarded(el, () => hostAction(act));
+  if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset', 'set-deadline', 'poke'].includes(act)) guarded(el, () => hostAction(act));
 });
 
 app.addEventListener('change', e => {
   if (e.target.name === 'theme') { homeTheme = e.target.value; applyTheme(homeTheme); }
+  if (e.target.id === 'dl-sel') { const c = $('#dl-custom'); if (c) { c.hidden = e.target.value !== 'custom'; if (!c.hidden) { c.min = toLocalInput(new Date()); c.focus(); } } }
+});
+app.addEventListener('input', e => {
+  if (e.target.id === 'n-title') {
+    clearTimeout(suggTimer);
+    const q = e.target.value.trim();
+    if (q.length < 3) { hideSugg(); return; }
+    suggTimer = setTimeout(() => runSuggest(q), 450);
+  }
+  if (e.target.id === 'n-desc') e.target.dataset.auto = '0';
+});
+app.addEventListener('keydown', e => {
+  const el = e.target.closest?.('[role=button][data-act]');
+  if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+  if (e.key === 'Escape') hideSugg();
 });
 
 app.addEventListener('submit', e => {
@@ -1028,16 +1422,29 @@ app.addEventListener('submit', e => {
   }
   if (kind === 'create') {
     const theme = f.querySelector('input[name=theme]:checked')?.value || 'geral';
-    guarded(btn, () => doCreate($('#c-name').value, theme, $('#c-nick').value, $('#c-pin').value.trim()));
+    guarded(btn, () => doCreate($('#c-name').value, theme, $('#c-nick').value, $('#c-pin').value.trim(), $('#c-mode').value));
     return;
   }
   if (kind === 'join') { guarded(btn, () => doJoin($('#j-nick').value, $('#j-pin').value.trim())); return; }
-  if (kind === 'nominate') { guarded(btn, () => nominate($('#n-title').value, $('#n-note').value)); return; }
+  if (kind === 'nominate') { hideSugg(); guarded(btn, () => nominate($('#n-title').value, $('#n-note').value, $('#n-cover').value, $('#n-desc').value)); return; }
+  if (kind === 'meet') {
+    guarded(btn, async () => {
+      const v = $('#m-at').value, place = cleanText($('#m-place').value, 120);
+      const d = v ? new Date(v) : null;
+      if (!d || isNaN(d)) throw new UserErr('Escolha a data e a hora.');
+      await updateDoc(rref(), { meet: { at: Timestamp.fromDate(d), place } });
+      S.meetEdit = false;
+      toast('Encontro marcado! Avisando a galera…');
+      pushNotify({ type: 'meet' });
+    });
+    return;
+  }
   if (kind === 'settings') {
     guarded(btn, async () => {
-      const name = cleanText($('#s-name').value, 60), theme = $('#s-theme').value;
+      const name = cleanText($('#s-name').value, 60), theme = $('#s-theme').value, mode = $('#s-mode').value;
       if (!name) throw new UserErr('Dá um nome pra sala.');
-      await updateDoc(rref(), { name, theme });
+      if (!MODES[mode]) throw new UserErr('Escolha como votar.');
+      await updateDoc(rref(), { name, theme, mode, vmode: mode });
       toast('Sala atualizada.');
     });
   }

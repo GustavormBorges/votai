@@ -11,17 +11,24 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 
 ## Como funciona
 
-1. **O host cria a sala.** Escolhe o nome, o tema e o próprio apelido, e recebe um código (ex.: `K7MQP`) com link pra compartilhar.
+1. **O host cria a sala.** Escolhe o nome, o tema, **como votar** e o próprio apelido, e recebe um código (ex.: `K7MQP`) com link e **QR code** pra convidar.
 2. **Cada pessoa entra** com um apelido e um PIN e **indica 1 opção**. Só ela vê que aquela indicação é dela.
+   - Enquanto digita, aparecem **sugestões com capa, autor e sinopse**. A sinopse é **editável**: quem indica pode contar por que vale a pena.
    - Quem já conhece uma indicação marca **"Já li"** (ou "Já vi", "Já joguei"… conforme o tema), e todo mundo vê o apelido de quem marcou.
    - O host pode **desclassificar** a indicação. Quem indicou recebe uma **notificação** dizendo quem já leu e pedindo pra escolher outra, sem a sala descobrir quem era.
-3. **O host libera a votação.** Cada um vota em 1 opção e **não pode votar na própria indicação**. Dá pra trocar o voto até o fim.
+3. **O host libera a votação**, com ou sem **prazo**. Ninguém pode votar na própria indicação, e dá pra mudar o voto até o fim. São 3 modos:
+   - **1 voto por pessoa**
+   - **até 3 votos por pessoa**
+   - **ranking 1º/2º/3º** (3, 2 e 1 pontos)
+
+   Com prazo, aparece um contador, o servidor lembra quem ainda não votou e a votação **fecha sozinha** na hora marcada. O host também pode **cutucar** quem não votou.
 4. **O host finaliza.** Aparece quantos votos cada opção teve, **sem mostrar quem votou**.
 5. **Se der empate**, o site mostra quem **não votou em nenhum dos empatados**. O host escolhe entre:
    - **Voto de minerva:** só essas pessoas votam, e só entre os empatados. Cada uma recebe uma **notificação** pra escolher.
    - **Nova votação** só entre os empatados, com todo mundo votando.
    - **Sorteio** entre os empatados.
-6. **O host encerra a sessão**, e o vencedor fica em destaque. Dá pra começar uma nova sessão na mesma sala.
+6. **O host marca o encontro:** data, hora e local. Todo mundo recebe um aviso, pode adicionar no **Google Agenda** ou baixar o arquivo **.ics**, e é lembrado na véspera.
+7. **O host encerra a sessão.** O vencedor vai pra **estante do clube**, que é o histórico dos escolhidos, e o que está na estante não pode ser indicado de novo. Dá pra começar uma nova sessão na mesma sala.
 
 ## Funcionalidades
 
@@ -38,7 +45,11 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
   | Livre | lista simples |
 
 - **Atualização ao vivo:** quem entra, as indicações, quantos já votaram e o resultado aparecem na hora pra todo mundo.
-- **Indicação repetida é bloqueada.**
+- **Indicação repetida é bloqueada**, inclusive o que já está na estante.
+- **Capas grátis e sem chave de API:**
+  - Livros: Google Books (com Open Library de reserva)
+  - Músicas: iTunes
+  - Filmes, séries, jogos e o resto: Wikipédia
 - **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
 - **Notificações:** aviso na tela, vibração e bipe. Quem ativar recebe também a notificação do sistema, **mesmo com o app fechado**, via Web Push. No iPhone, só com o app instalado.
 - **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado.
@@ -53,6 +64,8 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 - **Cada voto** só pode ser lido pelo próprio dono. A exceção é o aparelho do host: na apuração, ele lê os votos pra somar e mostra apenas os totais.
 - **O servidor recusa** voto na própria indicação, voto em nome de outra pessoa, voto fora da rodada e voto depois de a votação fechar.
 - **O PIN** fica num registro que nenhum aparelho consegue ler. Quem compara o PIN digitado são as regras do servidor.
+- **Capas** só são aceitas das fontes conhecidas, e as regras recusam qualquer outro link.
+- **O prazo** é conferido pela hora do servidor do Google: ninguém fecha a votação antes da hora.
 
 ## Tecnologias
 
@@ -85,4 +98,5 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
    1. No Cloudflare, crie um Worker com o código de `worker/votai-push.js`.
    2. Ajuste no topo do arquivo o `PROJECT_ID`, a `API_KEY`, o `SITE` e o `ORIGINS`.
    3. Crie um namespace de **KV** e ligue ele ao Worker com o nome `KV`. Não precisa colar nenhuma chave secreta: o Worker gera as chaves de push sozinho e guarda no KV.
-   4. Coloque o endereço do Worker em `pushServer` no `config.js`.
+   4. Adicione um **Cron Trigger** `*/10 * * * *`. É ele que fecha as votações com prazo vencido, manda os lembretes e avisa do encontro na véspera.
+   5. Coloque o endereço do Worker em `pushServer` no `config.js`.
