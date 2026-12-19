@@ -1,89 +1,73 @@
-# Votaí: salas de votação com voto secreto
+# Votaí 🗳️
 
-Cada pessoa entra na sala com um apelido, indica uma opção (livro, filme, série…) e todo mundo vota.
-O site sabe quem indicou o quê, mas não mostra pra ninguém. Ninguém pode votar na própria indicação.
-O host libera a votação, finaliza e decide o desempate.
+**Salas de votação em grupo com voto secreto.** Cada pessoa indica uma opção (um livro, um filme, uma série…), todo mundo vota e ninguém fica sabendo quem indicou nem quem votou em quê.
 
-## O que tem no site
+👉 **Acesse:** https://gustavormborges.github.io/votai/
 
-- **Salas com nome e código** (ex.: `K7MQP`) e link pra compartilhar no WhatsApp.
-- **8 temas que mudam o layout:** Livros (estante), Filmes e Séries (pôsteres), Jogos (cartuchos), Músicas (vinil), Comida (cardápio), Viagem (cartões-postais) e Livre. O host pode trocar o nome e o tema enquanto a sala está recebendo indicações.
-- **Indicação secreta:** cada pessoa vê só a própria marcada como "sua". Indicação repetida é bloqueada.
-- **Votação:** 1 voto por pessoa, sem poder votar no próprio. Dá pra trocar o voto até o host finalizar. Aparece "X de Y já votaram", mas não quem votou.
-- **Resultado:** votos de cada opção, sem mostrar quem votou.
-- **Empate:** mostra os apelidos de quem **não votou em nenhum dos empatados**. O host escolhe uma destas opções:
-  - **Voto de minerva:** só essas pessoas votam, e só entre os empatados.
-  - **Nova votação** só entre os empatados, com todo mundo votando.
-  - **Sorteio** entre os empatados.
-- **PIN:** se alguém abrir o link em outro navegador ou celular, entra de volta com o mesmo apelido e o mesmo PIN. O aparelho antigo é desconectado.
-- **Nova sessão na mesma sala:** o host limpa as indicações e começa de novo com as mesmas pessoas.
+Feito pra usar no celular: o host cria a sala e manda o link no grupo. Ninguém precisa criar conta.
 
-## Passo a passo (uns 10 minutos, tudo grátis)
+---
 
-### 1. Criar o projeto no Firebase
-1. Entre em https://console.firebase.google.com com sua conta Google.
-2. Clique em **Criar projeto** e dê um nome, por exemplo `votai`. O Google Analytics pode ficar desativado.
+## Como funciona
 
-### 2. Ativar o login anônimo
-1. No menu da esquerda, abra **Criação > Authentication** e clique em **Vamos começar**.
-2. Na aba **Método de login**, escolha **Anônimo**, ative e salve.
+1. **O host cria a sala.** Escolhe o nome, o tema e o próprio apelido, e recebe um código (ex.: `K7MQP`) com link pra compartilhar.
+2. **Cada pessoa entra** com um apelido e um PIN e **indica 1 opção**. Só ela vê que aquela indicação é dela.
+3. **O host libera a votação.** Cada um vota em 1 opção e **não pode votar na própria indicação**. Dá pra trocar o voto até o fim.
+4. **O host finaliza.** Aparece quantos votos cada opção teve, **sem mostrar quem votou**.
+5. **Se der empate**, o site mostra quem **não votou em nenhum dos empatados**. O host escolhe entre:
+   - **Voto de minerva:** só essas pessoas votam, e só entre os empatados.
+   - **Nova votação** só entre os empatados, com todo mundo votando.
+   - **Sorteio** entre os empatados.
+6. **O host encerra a sessão**, e o vencedor fica em destaque. Dá pra começar uma nova sessão na mesma sala.
 
-> Ninguém precisa criar conta. Esse login anônimo só serve pra identificar cada aparelho.
+## Funcionalidades
 
-### 3. Criar o banco (Firestore)
-1. No menu da esquerda, abra **Criação > Firestore Database** e clique em **Criar banco de dados**.
-2. Escolha a localização `southamerica-east1 (São Paulo)`.
-3. Escolha o **modo de produção** e clique em **Criar**.
-4. Abra a aba **Regras**, apague tudo o que estiver lá e **cole o conteúdo inteiro do arquivo `firestore.rules`**.
-5. Clique em **Publicar**.
+- **8 temas, cada um com seu layout:**
 
-### 4. Pegar a configuração do app
-1. Clique na engrenagem e depois em **Configurações do projeto**.
-2. Em **Seus apps**, clique no ícone **`</>`** (Web).
-3. Dê o apelido `votai` e clique em **Registrar app**. Não precisa marcar o Hosting.
-4. Copie os valores do `firebaseConfig` que aparecem e cole no arquivo **`config.js`**, no lugar dos `COLE_AQUI`.
+  | Tema | Layout |
+  |---|---|
+  | Livros | estante |
+  | Filmes e Séries | pôsteres |
+  | Jogos | cartuchos |
+  | Músicas | discos de vinil |
+  | Comida | cardápio |
+  | Viagem | cartões-postais |
+  | Livre | lista simples |
 
-### 5. Publicar no GitHub Pages
-No terminal do VS Code, dentro da pasta do projeto:
+- **Atualização ao vivo:** quem entra, as indicações, quantos já votaram e o resultado aparecem na hora pra todo mundo.
+- **Indicação repetida é bloqueada.**
+- **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado.
+- **Moderação:** o host pode remover indicações e trocar o nome e o tema da sala.
 
-```bash
-git init
-git add .
-git commit -m "Votaí: site de votação"
-git branch -M main
-git remote add origin https://github.com/SEU_USUARIO/votai.git
-git push -u origin main
-```
+## Privacidade
 
-> Antes, crie o repositório **público** `votai` no GitHub, vazio e sem README.
+A segurança não depende só da tela. Ela é garantida pelas **regras do Firestore** ([`firestore.rules`](firestore.rules)), que o servidor do Google aplica em toda leitura e escrita:
 
-Depois, no GitHub, abra **Settings > Pages**:
-1. Em **Source**, escolha **Deploy from a branch**.
-2. Escolha a branch **main**, a pasta **/ (root)** e clique em **Save**.
+- **Quem indicou o quê** só pode ser lido pela própria pessoa. Nem o host lê.
+- **Cada voto** só pode ser lido pelo próprio dono. A exceção é o aparelho do host: na apuração, ele lê os votos pra somar e mostra apenas os totais.
+- **O servidor recusa** voto na própria indicação, voto em nome de outra pessoa, voto fora da rodada e voto depois de a votação fechar.
+- **O PIN** fica num registro que nenhum aparelho consegue ler. Quem compara o PIN digitado são as regras do servidor.
 
-Em 1 ou 2 minutos o site estará em `https://SEU_USUARIO.github.io/votai/`.
+## Tecnologias
 
-### 6. Autorizar o domínio (só por garantia)
-Abra **Authentication > Configurações > Domínios autorizados** e adicione `SEU_USUARIO.github.io`.
+- **HTML, CSS e JavaScript puro**, sem framework e sem etapa de build
+- **Firebase Authentication** (login anônimo), pra identificar cada aparelho
+- **Cloud Firestore**, pra guardar os dados e sincronizar em tempo real
+- **GitHub Pages**, pra hospedagem
 
-Pronto: abra o link no celular, crie a sala e mande o link pra galera. 🎉
+## Estrutura
 
-## Como funciona o segredo
-
-As regras do Firestore (`firestore.rules`) são aplicadas no servidor do Google. Elas valem até pra quem tentar mexer no código do site.
-
-- **Quem indicou o quê** fica num registro que **só a própria pessoa** consegue ler. Nem o host lê.
-- **Cada voto** só pode ser lido pelo próprio dono. A exceção é o **celular do host**, que lê os votos na hora da apuração pra fazer a conta e mostra só os totais. Nenhum nome aparece na tela.
-- **Ninguém vota na própria indicação**, nem 2 vezes, nem fora da rodada. O servidor recusa.
-- **O PIN** fica guardado num registro que ninguém consegue ler. Só as regras do servidor comparam o PIN digitado.
-
-Limite do plano grátis do Firebase (Spark): 50 mil leituras e 20 mil escritas por dia. Dá pra muitas salas por dia.
-
-## Arquivos
-
-| Arquivo | O que é |
+| Arquivo | Conteúdo |
 |---|---|
-| `index.html` | página e visual (os temas estão no CSS) |
-| `app.js` | toda a lógica do site |
-| `config.js` | a configuração do **seu** Firebase (passo 4) |
-| `firestore.rules` | as regras de segurança do banco (passo 3) |
+| `index.html` | estrutura da página e estilos dos temas |
+| `app.js` | lógica: salas, indicações, votação, apuração e desempate |
+| `config.js` | configuração do projeto Firebase |
+| `firestore.rules` | regras de segurança do banco |
+
+## Rodar sua própria cópia
+
+1. Crie um projeto no [Firebase](https://console.firebase.google.com).
+2. Ative o **login Anônimo** em Authentication.
+3. Crie um banco **Firestore** com o ID `(default)` e cole o conteúdo de `firestore.rules` na aba **Regras**.
+4. Registre um app **Web** e coloque a configuração dele em `config.js`.
+5. Publique os arquivos em qualquer hospedagem estática, por exemplo o GitHub Pages: em **Settings → Pages**, escolha a branch `main`, pasta `/ (root)`.
