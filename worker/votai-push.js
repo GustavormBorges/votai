@@ -7,7 +7,7 @@
 // Rotas:
 //   GET  /vapid    -> { key }  chave pública pra inscrever o celular
 //   POST /sub      -> { room, k, sub, token }  guarda a inscrição (verificada no Firebase)
-//   POST /notify   -> { room, type: 'disq', item } | { room, type: 'minerva' } | { room, type: 'poke', token } | { room, type: 'meet' }
+//   POST /notify   -> { room, type: 'disq', item } | { room, type: 'minerva' } | { room, type: 'poke', token } | { room, type: 'meet' } | { room, type: 'host' }
 //   Cron (a cada 10 min): fecha votações com prazo vencido, lembra quem não votou e avisa do encontro na véspera.
 
 const DEFAULTS = {
@@ -159,6 +159,15 @@ async function handleNotify(env, fs, cfg, room, body) {
     const missing = await notVoted(fs, room, R);
     const sent = await pushTo(env, room, missing, { title: `👀 Falta você votar!`, body: `Sala "${R.name}": a galera está esperando seu voto.`, tag: 'votai-poke', url: link });
     return { ok: true, sent, missing: missing.length };
+  }
+
+  if (body.type === 'host') {
+    // avisa quem acabou de virar host (o destino vem da própria sala, não do pedido)
+    const hkey = `n:h:${room}:${R.hostK}`;
+    if (await env.KV.get(hkey)) return { ok: true, skipped: 'já enviado' };
+    await env.KV.put(hkey, '1', { expirationTtl: 3600 });
+    const sent = await pushTo(env, room, [R.hostK], { title: '👑 Você agora é o host', body: `Sala "${R.name}": você recebeu o cargo de host.`, tag: 'votai-host', url: link });
+    return { ok: true, sent };
   }
 
   if (body.type === 'meet') {
