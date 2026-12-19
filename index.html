@@ -125,6 +125,13 @@ button.cand:not(:disabled):active{transform:scale(.98)}
 .cand:disabled{opacity:.55;cursor:not-allowed}
 .cand .x{flex:none;width:40px;height:40px;border-radius:10px;border:1.5px solid var(--line);background:transparent;cursor:pointer;display:grid;place-items:center}
 
+/* "já li" e ações dentro do card */
+.cand .seen{font-size:13px;font-weight:600;opacity:.9;margin-top:2px}
+.cand .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;position:relative;z-index:1}
+.chip{min-height:34px;padding:4px 12px;border-radius:99px;border:1.5px solid rgba(127,127,127,.45);background:rgba(127,127,127,.14);color:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.chip.warn{border-color:#e5484d;color:#fff;background:#e5484d}
+
 /* livros: pilha de livros deitados numa estante */
 body[data-layout=shelf] .cands{gap:5px;padding:14px 10px 0;background:var(--surface);border-radius:16px 16px 0 0;position:relative}
 body[data-layout=shelf] .cands::after{content:"";display:block;height:16px;margin:4px -10px 0;background:linear-gradient(#8a5a33,#6b4325);border-radius:0 0 6px 6px;box-shadow:0 8px 14px rgba(0,0,0,.35)}
@@ -143,7 +150,7 @@ body[data-layout=shelf] .cand .x{border-color:rgba(255,255,255,.3);position:rela
 
 /* filmes e séries: grade de pôsteres */
 body[data-layout=posters] .cands{grid-template-columns:repeat(auto-fill,minmax(min(150px,44%),1fr));gap:12px}
-body[data-layout=posters] .cand{flex-direction:column;align-items:stretch;justify-content:flex-end;aspect-ratio:2/3;padding:12px;border:0;overflow:hidden;background:linear-gradient(160deg,hsl(var(--h) 60% 38%),hsl(calc(var(--h) + 40) 55% 14%));color:#fff}
+body[data-layout=posters] .cand{flex-direction:column;align-items:stretch;justify-content:flex-end;aspect-ratio:2/3;min-height:min-content;padding:12px;border:0;overflow:hidden;background:linear-gradient(160deg,hsl(var(--h) 60% 38%),hsl(calc(var(--h) + 40) 55% 14%));color:#fff}
 body[data-layout=posters] .cand .art{position:absolute;inset:0;width:auto;height:auto;border-radius:0;background:radial-gradient(circle at 70% 25%,rgba(255,255,255,.22),transparent 55%)}
 body[data-layout=posters] .cand .art::after{content:attr(data-i);position:absolute;top:6px;left:10px;font:400 88px/1 'Bebas Neue',Impact,sans-serif;color:rgba(255,255,255,.18)}
 body[data-layout=posters] .cand .txt{position:relative;flex:none}
@@ -212,16 +219,18 @@ details.hist summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 /* ---------- toast / modal ---------- */
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-160%);max-width:min(92vw,440px);padding:12px 16px;border-radius:14px;background:#111;color:#fff;font-weight:600;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:transform .25s;z-index:50;text-align:center}
 #toast.on{transform:translate(-50%,0)}
-#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;place-items:end center;z-index:40;padding:16px}
-#modal.on{display:grid}
-#modal .m{width:min(100%,460px);background:var(--card);color:var(--ink);border-radius:20px;padding:20px;display:grid;gap:12px;margin-bottom:env(safe-area-inset-bottom)}
-@media(min-width:640px){#modal{place-items:center}}
+#modal,#alert{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;place-items:end center;z-index:40;padding:16px}
+#modal.on,#alert.on{display:grid}
+#alert{z-index:45}
+#modal .m,#alert .m{width:min(100%,460px);background:var(--card);color:var(--ink);border-radius:20px;padding:20px;display:grid;gap:12px;margin-bottom:env(safe-area-inset-bottom)}
+@media(min-width:640px){#modal,#alert{place-items:center}}
 </style>
 </head>
 <body data-theme="geral" data-layout="list">
 <div id="app" class="wrap"><div class="boot"><div><div class="spin"></div>Carregando…</div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" role="dialog" aria-modal="true"></div>
+<div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
 <script type="module" src="app.js"></script>
 </body>

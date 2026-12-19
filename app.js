@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
-  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc,
+  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
@@ -72,16 +72,18 @@ const ICON = {
 };
 const ico = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ''}</svg>`;
 
+// seen: [botão, "fulano já ___", "fulanos já ___"]
 const THEMES = {
-  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#173a2e' },
-  filmes:  { label: 'Filmes',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c' },
-  series:  { label: 'Séries',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324' },
-  jogos:   { label: 'Jogos',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a' },
-  musicas: { label: 'Músicas', um: 'música',  uns: 'músicas',  o: 'a', field: 'Música ou álbum', note: 'Artista', ex: 'Construção', exNote: 'Chico Buarque', ask: 'O que vai tocar?', layout: 'vinyl', bg: '#121212' },
-  comida:  { label: 'Comida',  um: 'opção',   uns: 'opções',   o: 'a', field: 'Prato ou restaurante', note: 'Detalhe', ex: 'Pizza', exNote: 'Pizzaria do bairro', ask: 'O que a gente come?', layout: 'menu', bg: '#fff7ec' },
-  viagem:  { label: 'Viagem',  um: 'destino', uns: 'destinos', o: 'o', field: 'Destino', note: 'Detalhe', ex: 'Chapada Diamantina', exNote: 'Bahia', ask: 'Pra onde a gente vai?', layout: 'postcard', bg: '#e6f3f1' },
-  geral:   { label: 'Livre',   um: 'opção',   uns: 'opções',   o: 'a', field: 'Sua opção', note: 'Detalhe', ex: 'Sábado à tarde', exNote: '', ask: 'O que o grupo escolhe?', layout: 'list', bg: '#ffffff' },
+  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#173a2e', seen: ['Já li', 'já leu', 'já leram'] },
+  filmes:  { label: 'Filmes',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c', seen: ['Já vi', 'já viu', 'já viram'] },
+  series:  { label: 'Séries',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324', seen: ['Já vi', 'já viu', 'já viram'] },
+  jogos:   { label: 'Jogos',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a', seen: ['Já joguei', 'já jogou', 'já jogaram'] },
+  musicas: { label: 'Músicas', um: 'música',  uns: 'músicas',  o: 'a', field: 'Música ou álbum', note: 'Artista', ex: 'Construção', exNote: 'Chico Buarque', ask: 'O que vai tocar?', layout: 'vinyl', bg: '#121212', seen: ['Já ouvi', 'já ouviu', 'já ouviram'] },
+  comida:  { label: 'Comida',  um: 'opção',   uns: 'opções',   o: 'a', field: 'Prato ou restaurante', note: 'Detalhe', ex: 'Pizza', exNote: 'Pizzaria do bairro', ask: 'O que a gente come?', layout: 'menu', bg: '#fff7ec', seen: ['Já comi', 'já comeu', 'já comeram'] },
+  viagem:  { label: 'Viagem',  um: 'destino', uns: 'destinos', o: 'o', field: 'Destino', note: 'Detalhe', ex: 'Chapada Diamantina', exNote: 'Bahia', ask: 'Pra onde a gente vai?', layout: 'postcard', bg: '#e6f3f1', seen: ['Já fui', 'já foi', 'já foram'] },
+  geral:   { label: 'Livre',   um: 'opção',   uns: 'opções',   o: 'a', field: 'Sua opção', note: 'Detalhe', ex: 'Sábado à tarde', exNote: '', ask: 'O que o grupo escolhe?', layout: 'list', bg: '#ffffff', seen: ['Já conheço', 'já conhece', 'já conhecem'] },
 };
+const joinNames = arr => arr.length > 1 ? arr.slice(0, -1).join(', ') + ' e ' + arr.at(-1) : (arr[0] || '');
 const TH = () => THEMES[S.room?.theme] || THEMES.geral;
 function applyTheme(t) {
   const key = THEMES[t] ? t : 'geral';
@@ -115,7 +117,7 @@ function waitUser() {
 /* ================= estado ================= */
 const S = {
   uid: null, code: null, room: null, myK: null,
-  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null,
+  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null, reads: new Map(), disq: new Map(),
   unsub: [], ready: {}, editing: false, tallying: false, nav: 0, busy: false,
 };
 function stopRoom() { S.unsub.forEach(f => { try { f(); } catch {} }); S.unsub = []; clearTimeout(S.slowT); }
@@ -341,16 +343,22 @@ async function doCreate(nameRaw, theme, nickRaw, pin) {
 function openRoom() {
   stopRoom();
   const my = S.nav;
-  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null;
-  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false };
+  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null; S.reads = new Map(); S.disq = new Map();
+  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false };
   S.mounted = false;
   renderLoading('Conectando…');
   S.slowT = setTimeout(() => { if (!S.mounted && my === S.nav) toast('A conexão está lenta… aguarde mais um pouco.'); }, 10000);
-  const listen = (ref, key, fn) => {
+  // soft: se essa parte falhar (ex.: regras antigas), a sala abre mesmo assim, só sem esse recurso
+  const listen = (ref, key, fn, soft = false) => {
     const off = onSnapshot(ref, snap => { if (my !== S.nav) return; fn(snap); S.ready[key] = true; update(); },
-      e => { if (my !== S.nav) return; console.error(key, e); toast(errMsg(e)); });
+      e => {
+        if (my !== S.nav) return; console.error(key, e);
+        if (soft) { S.ready[key] = true; update(); } else toast(errMsg(e));
+      });
     S.unsub.push(off);
   };
+  listen(rcol('reads'), 'reads', qs => { S.reads = new Map(qs.docs.map(d => [d.id, Array.isArray(d.data().items) ? d.data().items : []])); }, true);
+  listen(rcol('disq'), 'disq', qs => { S.disq = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
   listen(rref(), 'room', s => { S.room = s.exists() ? s.data() : null; });
   listen(rcol('nicks'), 'nicks', qs => { S.nicks = new Map(qs.docs.map(d => [d.id, d.data()])); });
   listen(rcol('items'), 'items', qs => {
@@ -364,7 +372,7 @@ function openRoom() {
 }
 
 function mountShell() {
-  app.innerHTML = `<div id="hdr"></div><section id="banner" class="banner"></section><section id="mine"></section>
+  app.innerHTML = `<div id="hdr"></div><section id="notif"></section><section id="banner" class="banner"></section><section id="mine"></section>
     <section id="board"></section><section id="people"></section><section id="host"></section>`;
   S.mounted = true;
 }
@@ -408,6 +416,8 @@ function update() {
   else finalView();
   peopleView();
   hostView();
+  notifView();
+  checkNotices();
 
   // o celular do host faz a apuração
   if (R.status === 'tally' && isHost()) runTally();
@@ -421,7 +431,7 @@ function candHTML(id, it, i, opts = {}) {
   const initial = esc((it.title.trim()[0] || '?').toUpperCase());
   const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted'].filter(Boolean).join(' ');
   const inner = `<span class="art" data-i="${initial}" aria-hidden="true"></span>
-    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}</span>
+    <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}</span>
     ${opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : ''}
     ${opts.rm ? `<button class="x" data-act="rm" data-id="${esc(id)}" aria-label="Remover indicação">${ico('x', 18)}</button>` : ''}`;
   const style = `--h:${h};--w:${w};--j:${j}`;
@@ -437,14 +447,17 @@ function lobbyView() {
   put('banner', ['lobby', t.ask], () => `<h2>${esc(t.ask)}</h2>
     <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê. Quando todo mundo tiver indicado, o host libera a votação.</p>`);
   const mineIt = mine ? S.items.get(mine) : null;
-  put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, S.editing], () => {
+  const lost = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
+  put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, S.editing, lost], () => {
+    const lostBox = lost ? `<div class="tiebox" role="alert"><h3>Sua indicação foi desclassificada</h3>
+      <p class="muted">${esc(disqText(lost))}</p></div>` : '';
     if (mine && !S.editing) {
       return `<div class="box mine-card"><div><div class="small muted" style="font-weight:700">Sua indicação (só você vê que é sua)</div>
         <div class="t">${esc(mineIt.title)}</div>${mineIt.note ? `<div class="muted">${esc(mineIt.note)}</div>` : ''}</div>
         <button class="btn soft sm" data-act="edit">Editar</button></div>`;
     }
-    return `<form class="box stack" data-form="nominate" autocomplete="off">
-      <h3>${mine ? 'Editar sua indicação' : `Indique ${t.o === 'a' ? 'uma' : 'um'} ${esc(t.um)}`}</h3>
+    return `${lostBox}<form class="box stack" data-form="nominate" autocomplete="off">
+      <h3>${mine ? 'Editar sua indicação' : lost ? `Indique outr${t.o} ${esc(t.um)}` : `Indique ${t.o === 'a' ? 'uma' : 'um'} ${esc(t.um)}`}</h3>
       <label>${esc(t.field)}<input id="n-title" maxlength="120" required placeholder="Ex.: ${esc(t.ex)}" value="${esc(mineIt?.title || '')}"></label>
       <label>${esc(t.note)} <span class="hint">opcional</span><input id="n-note" maxlength="120" placeholder="${t.exNote ? 'Ex.: ' + esc(t.exNote) : ''}" value="${esc(mineIt?.note || '')}"></label>
       <p class="err" id="n-err"></p>
@@ -453,10 +466,112 @@ function lobbyView() {
     </form>`;
   });
   const host = isHost();
-  put('board', ['lobby', items, mine, host], () => `
+  const seenMap = Object.fromEntries(items.map(([id]) => [id, seenBy(id)]));
+  const myReads = S.reads.get(S.myK) || [];
+  put('board', ['lobby', items, mine, host, seenMap, myReads, [...S.nicks.entries()].map(([k, n]) => k + n.nick)], () => `
     <div class="section-h"><h3>Indicações</h3><span class="muted small">${plural(items.length, 'indicação', 'indicações')}</span></div>
-    ${items.length ? `<div class="cands">${items.map(([id, it], i) => candHTML(id, it, i, { mine: id === mine, tag: id === mine ? 'sua' : '', rm: host })).join('')}</div>`
+    ${items.length ? `<p class="small muted" style="margin:-4px 0 10px">Toque em <b>${esc(t.seen[0])}</b> nas indicações que você já conhece. ${host ? 'Você (host) decide se desclassifica.' : 'O host decide se desclassifica.'}</p>
+      <div class="cands">${items.map(([id, it], i) => {
+        const who = seenMap[id], iSeen = who.includes(S.myK);
+        const line = who.length ? `<span class="seen">${esc(joinNames(who.map(nickOf)))} ${esc(who.length === 1 ? t.seen[1] : t.seen[2])}</span>` : '';
+        const btns = [
+          id !== mine ? `<button class="chip ${iSeen ? 'on' : ''}" data-act="seen" data-id="${esc(id)}" aria-pressed="${iSeen}">${iSeen ? '✓ ' : ''}${esc(t.seen[0])}</button>` : '',
+          host && who.length ? `<button class="chip warn" data-act="disq" data-id="${esc(id)}">Desclassificar</button>` : '',
+        ].join('');
+        return candHTML(id, it, i, { mine: id === mine, tag: id === mine ? 'sua' : '', rm: host, extra: line + (btns ? `<span class="acts">${btns}</span>` : '') });
+      }).join('')}</div>`
       : `<div class="empty">Nenhuma indicação ainda. Seja ${t.o === 'a' ? 'a' : 'o'} primeir${t.o}!</div>`}`);
+}
+
+// quem marcou "já li" nesta indicação (só apelidos que estão na sala)
+function seenBy(id) {
+  return [...S.reads.entries()].filter(([k, list]) => S.nicks.has(k) && list.includes(id)).map(([k]) => k)
+    .sort((a, b) => nickOf(a).localeCompare(nickOf(b)));
+}
+function disqText(d) {
+  const t = TH();
+  const by = (d.by || []).filter(Boolean);
+  if (d.why === 'lido' && by.length) {
+    return `${joinNames(by.map(nickOf))} ${by.length === 1 ? t.seen[1] : t.seen[2]} "${d.title}". Indique outr${t.o} ${t.um}.`;
+  }
+  return `O host removeu "${d.title}" da lista. Indique outr${t.o} ${t.um}.`;
+}
+
+/* ---------- notificações ---------- */
+const notifOK = () => 'Notification' in window;
+function notifView() {
+  const st = notifOK() ? Notification.permission : 'none';
+  let dismissed = false; try { dismissed = localStorage.getItem('votai:notif-off') === '1'; } catch {}
+  put('notif', [st, dismissed], () => (st !== 'default' || dismissed) ? '' : `
+    <div class="box row" style="justify-content:space-between;margin:12px 0 0">
+      <div style="flex:1;min-width:180px"><b>Ativar notificações?</b><div class="small muted">Pra ser avisado se sua indicação for desclassificada ou se você for chamado pro voto de minerva.</div></div>
+      <div class="row"><button class="btn ghost sm" data-act="notif-no">Agora não</button><button class="btn sm" data-act="notif-yes">Ativar</button></div>
+    </div>`);
+}
+function seenOnce(key) {
+  const k = 'votai:seen';
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(k) || '[]'); } catch {}
+  S.seenMem = S.seenMem || new Set();
+  if (list.includes(key) || S.seenMem.has(key)) return false;
+  S.seenMem.add(key);
+  try { list.push(key); localStorage.setItem(k, JSON.stringify(list.slice(-200))); } catch {}
+  return true;
+}
+function checkNotices() {
+  const R = S.room, t = TH();
+  // 1) minha indicação foi desclassificada
+  if (R.status === 'lobby' && S.secret?.item && !S.items.has(S.secret.item)) {
+    const d = S.disq.get(S.secret.item);
+    if (d && seenOnce(`disq:${S.code}:${S.secret.item}`)) {
+      notify(`Sua indicação foi desclassificada`, disqText(d), { tag: 'disq', cta: `Indicar outr${t.o}`, focus: '#n-title' });
+    }
+  }
+  // 2) fui chamado pro voto de minerva
+  const cr = curRound();
+  if (R.status === 'voting' && cr?.kind === 'minerva' && (R.elig || []).includes(S.myK) && !myVote()) {
+    if (seenOnce(`minerva:${S.code}:${R.round}`)) {
+      const names = joinNames(R.cands.map(titleOf).map(x => `"${x}"`));
+      notify('Voto de minerva: é com você!', `Deu empate entre ${names}. Você não votou em nenhum deles, então você desempata: escolha ${t.o === 'a' ? 'uma' : 'um'}.`, { tag: 'minerva', cta: 'Escolher agora', focus: '#board' });
+    }
+  }
+}
+let audioCtx;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume?.();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.frequency.setValueAtTime(660, audioCtx.currentTime + 0.15); o.stop(audioCtx.currentTime + 0.3);
+  } catch {}
+}
+let baseTitle = document.title;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = baseTitle; });
+async function notify(title, body, opts = {}) {
+  try { navigator.vibrate?.([200, 100, 200]); } catch {}
+  beep();
+  if (document.hidden) {
+    document.title = '🔔 ' + title;
+    if (notifOK() && Notification.permission === 'granted') {
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        const o = { body, tag: `votai-${opts.tag || 'aviso'}`, renotify: true, data: { url: location.href } };
+        if (reg) await reg.showNotification(title, o); else new Notification(title, o);
+      } catch (e) { console.warn(e); }
+    }
+  }
+  const el = $('#alert');
+  el.innerHTML = `<div class="m"><h3>${esc(title)}</h3><p class="muted">${esc(body)}</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-r="1">${esc(opts.cta || 'Ok')}</button></div></div>`;
+  el.classList.add('on');
+  el.onclick = e => {
+    if (!e.target.closest('[data-r]') && e.target !== el) return;
+    el.classList.remove('on'); el.innerHTML = ''; el.onclick = null;
+    const f = opts.focus && $(opts.focus);
+    if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (f.focus) setTimeout(() => f.focus({ preventScroll: true }), 300); }
+  };
 }
 
 /* ---------- VOTAÇÃO ---------- */
@@ -770,14 +885,47 @@ app.addEventListener('click', e => {
   if (act === 'edit') { S.editing = true; update(); setTimeout(() => $('#n-title')?.focus(), 0); return; }
   if (act === 'cancel-edit') { S.editing = false; update(); return; }
   if (act === 'vote') { if (!el.disabled) vote(el.dataset.id).catch(err => toast(errMsg(err))); return; }
-  if (act === 'rm') {
+  if (act === 'rm' || act === 'disq') {
     e.stopPropagation();
+    const id = el.dataset.id, title = titleOf(id), t = TH(), who = seenBy(id);
     guarded(null, async () => {
-      if (!await ask('Remover esta indicação?', `"${titleOf(el.dataset.id)}" vai sair da lista. Quem indicou poderá indicar outra.`, 'Remover', true)) return;
-      const b = writeBatch(db); b.delete(rref('items', el.dataset.id)); await b.commit();
+      const lido = act === 'disq' && who.length > 0;
+      const msg = lido
+        ? `${joinNames(who.map(nickOf))} ${who.length === 1 ? t.seen[1] : t.seen[2]}. "${title}" sai da lista e quem indicou recebe um aviso pra escolher outr${t.o} (sem revelar quem é).`
+        : `"${title}" sai da lista e quem indicou recebe um aviso pra escolher outr${t.o}.`;
+      if (!await ask(lido ? 'Desclassificar esta indicação?' : 'Remover esta indicação?', msg, lido ? 'Desclassificar' : 'Remover', true)) return;
+      const b = writeBatch(db);
+      b.delete(rref('items', id));
+      b.set(rref('disq', id), { title: S.items.get(id)?.title || title, by: lido ? who : [], why: lido ? 'lido' : 'host', at: serverTimestamp() });
+      try { await b.commit(); }
+      catch (err) {
+        if (err.code !== 'permission-denied') throw err;
+        // regras antigas no Firebase: remove sem o aviso
+        const b2 = writeBatch(db); b2.delete(rref('items', id)); await b2.commit();
+        toast('Removido, mas o aviso não foi enviado: atualize as regras do Firestore.');
+        return;
+      }
+      toast(lido ? 'Desclassificado. Quem indicou foi avisado.' : 'Removido. Quem indicou foi avisado.');
     });
     return;
   }
+  if (act === 'seen') {
+    const id = el.dataset.id;
+    const cur = (S.reads.get(S.myK) || []).filter(x => S.items.has(x));
+    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    setDoc(rref('reads', S.myK), { items: next }).catch(err => toast(err.code === 'permission-denied' ? 'Não deu pra marcar agora (só antes da votação abrir).' : errMsg(err)));
+    return;
+  }
+  if (act === 'notif-yes') {
+    if (!notifOK()) return;
+    Promise.resolve(Notification.requestPermission()).then(p => {
+      toast(p === 'granted' ? 'Notificações ativadas!' : 'Notificações bloqueadas. Dá pra liberar nas configurações do navegador.');
+      update();
+    }).catch(() => {});
+    beep(); // libera o som no celular (precisa de um toque)
+    return;
+  }
+  if (act === 'notif-no') { try { localStorage.setItem('votai:notif-off', '1'); } catch {} update(); return; }
   if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset'].includes(act)) guarded(el, () => hostAction(act));
 });
 
@@ -815,6 +963,7 @@ app.addEventListener('submit', e => {
 /* ================= início ================= */
 (async function start() {
   if (!configured) return renderSetup();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   try {
     const u = await waitUser();
     S.uid = u.uid;

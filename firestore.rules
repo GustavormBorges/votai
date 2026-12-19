@@ -9,6 +9,8 @@ rules_version = '2';
 //  - secret/{k}  qual indicação é de quem (só o próprio dono lê)
 //  - ballots/{k} voto de cada um (só o próprio dono lê; o host só lê na apuração, sem exibir)
 //  - voted/{k}   só "já votou na rodada N" (pra contar quantos votaram)
+//  - reads/{k}   indicações que a pessoa marcou como "já li" (público)
+//  - disq/{id}   indicação desclassificada pelo host (pra avisar quem indicou)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -139,6 +141,32 @@ service cloud.firestore {
           && !exists(itemPath(resource.data.item))
           && !exists(itemPath(request.resource.data.item))
           && existsAfter(itemPath(request.resource.data.item));
+      }
+
+      // "já li": cada pessoa marca as indicações que já conhece (público, com apelido)
+      match /reads/{k} {
+        allow read: if true;
+        allow create, update: if owns(k)
+          && room().status == 'lobby'
+          && request.resource.data.keys().hasOnly(['items'])
+          && request.resource.data.items is list
+          && request.resource.data.items.size() <= 100
+          && (!exists(secretPath(k)) || !(get(secretPath(k)).data.item in request.resource.data.items));
+        allow delete: if owns(k);
+      }
+
+      // indicação desclassificada pelo host (avisa quem indicou, sem revelar quem é)
+      match /disq/{id} {
+        allow read: if true;
+        allow create, update: if owns(room().hostK)
+          && room().status == 'lobby'
+          && request.resource.data.keys().hasOnly(['title', 'by', 'why', 'at'])
+          && exists(itemPath(id))
+          && !existsAfter(itemPath(id))
+          && request.resource.data.title == get(itemPath(id)).data.title
+          && request.resource.data.by is list
+          && request.resource.data.by.size() <= 100
+          && request.resource.data.why in ['lido', 'host'];
       }
 
       // ---------- votos ----------
