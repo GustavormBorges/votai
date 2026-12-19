@@ -1,0 +1,168 @@
+rules_version = '2';
+
+// Regras do Votaí — cole tudo isto em Firestore > Regras e clique em Publicar.
+// Ideia geral:
+//  - nicks/{k}   apelidos da sala (públicos)
+//  - pins/{k}    PIN de cada apelido (ninguém lê; só as regras conferem)
+//  - uids/{uid}  qual apelido este aparelho usa
+//  - items/{id}  indicações (públicas, SEM dono)
+//  - secret/{k}  qual indicação é de quem (só o próprio dono lê)
+//  - ballots/{k} voto de cada um (só o próprio dono lê; o host só lê na apuração, sem exibir)
+//  - voted/{k}   só "já votou na rodada N" (pra contar quantos votaram)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /rooms/{c} {
+
+      function signed() { return request.auth != null; }
+      function str(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+      function themes() { return ['livros', 'filmes', 'series', 'jogos', 'musicas', 'comida', 'viagem', 'geral']; }
+      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at']; }
+
+      function roomPath() { return /databases/$(database)/documents/rooms/$(c); }
+      function nickPath(k) { return /databases/$(database)/documents/rooms/$(c)/nicks/$(k); }
+      function pinPath(k) { return /databases/$(database)/documents/rooms/$(c)/pins/$(k); }
+      function uidPath() { return /databases/$(database)/documents/rooms/$(c)/uids/$(request.auth.uid); }
+      function proofPath() { return /databases/$(database)/documents/rooms/$(c)/proofs/$(request.auth.uid); }
+      function itemPath(id) { return /databases/$(database)/documents/rooms/$(c)/items/$(id); }
+      function secretPath(k) { return /databases/$(database)/documents/rooms/$(c)/secret/$(k); }
+      function ballotPath(k) { return /databases/$(database)/documents/rooms/$(c)/ballots/$(k); }
+
+      function room() { return get(roomPath()).data; }
+      function owns(k) { return signed() && exists(nickPath(k)) && get(nickPath(k)).data.uid == request.auth.uid; }
+      function myK() { return get(uidPath()).data.k; }
+      function isMember() { return signed() && exists(uidPath()) && owns(myK()); }
+
+      // ---------- sala ----------
+      allow read: if true;
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(roomKeys())
+        && str(request.resource.data.name, 1, 60)
+        && request.resource.data.theme in themes()
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.round == 0
+        && request.resource.data.hostK is string
+        && getAfter(nickPath(request.resource.data.hostK)).data.uid == request.auth.uid;
+      allow update: if owns(resource.data.hostK)
+        && request.resource.data.keys().hasOnly(roomKeys())
+        && request.resource.data.hostK == resource.data.hostK
+        && str(request.resource.data.name, 1, 60)
+        && request.resource.data.theme in themes()
+        && request.resource.data.status in ['lobby', 'voting', 'tally', 'result', 'done']
+        && request.resource.data.round is int
+        && request.resource.data.round >= resource.data.round
+        && request.resource.data.cands is list
+        && (request.resource.data.elig == null || request.resource.data.elig is list);
+
+      // ---------- apelidos ----------
+      match /nicks/{k} {
+        allow read: if true;
+        // entrar na sala (apelido novo)
+        allow create: if signed()
+          && k.matches('^[a-z0-9_.-]{2,20}$')
+          && request.resource.data.keys().hasOnly(['uid', 'nick', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && str(request.resource.data.nick, 1, 24)
+          && existsAfter(roomPath())
+          && getAfter(roomPath()).data.status != 'done'
+          && existsAfter(pinPath(k))
+          && getAfter(uidPath()).data.k == k;
+        // voltar com o mesmo apelido em outro aparelho (precisa do PIN certo)
+        allow update: if signed()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && getAfter(proofPath()).data.k == k
+          && getAfter(proofPath()).data.pin == get(pinPath(k)).data.pin
+          && getAfter(uidPath()).data.k == k;
+      }
+
+      match /pins/{k} {
+        allow read: if false;
+        allow create: if signed()
+          && request.resource.data.keys().hasOnly(['pin'])
+          && request.resource.data.pin is string
+          && request.resource.data.pin.matches('^[0-9]{4,8}$')
+          && !exists(nickPath(k))
+          && getAfter(nickPath(k)).data.uid == request.auth.uid;
+      }
+
+      match /proofs/{uid} {
+        allow read: if false;
+        allow create, update: if signed() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['k', 'pin'])
+          && request.resource.data.k is string
+          && request.resource.data.pin is string;
+      }
+
+      match /uids/{uid} {
+        allow get: if signed() && uid == request.auth.uid;
+        allow create, update: if signed() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['k'])
+          && request.resource.data.k is string
+          && getAfter(nickPath(request.resource.data.k)).data.uid == request.auth.uid;
+      }
+
+      // ---------- indicações ----------
+      match /items/{id} {
+        function validItem() {
+          return request.resource.data.keys().hasOnly(['title', 'note', 'at'])
+            && str(request.resource.data.title, 1, 120)
+            && str(request.resource.data.note, 0, 120);
+        }
+        allow read: if true;
+        allow create: if isMember()
+          && room().status == 'lobby'
+          && validItem()
+          && getAfter(secretPath(myK())).data.item == id;
+        allow update: if isMember()
+          && room().status == 'lobby'
+          && validItem()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note'])
+          && get(secretPath(myK())).data.item == id;
+        // o host pode remover uma indicação (moderação) ou limpar tudo numa sessão nova
+        allow delete: if owns(room().hostK) && getAfter(roomPath()).data.status == 'lobby';
+      }
+
+      // quem indicou o quê: só o próprio dono lê
+      match /secret/{k} {
+        allow get: if owns(k);
+        allow create: if owns(k)
+          && room().status == 'lobby'
+          && request.resource.data.keys().hasOnly(['item'])
+          && request.resource.data.item is string
+          && !exists(itemPath(request.resource.data.item))
+          && existsAfter(itemPath(request.resource.data.item));
+        allow update: if owns(k)
+          && room().status == 'lobby'
+          && request.resource.data.keys().hasOnly(['item'])
+          && request.resource.data.item is string
+          && !exists(itemPath(resource.data.item))
+          && !exists(itemPath(request.resource.data.item))
+          && existsAfter(itemPath(request.resource.data.item));
+      }
+
+      // ---------- votos ----------
+      match /ballots/{k} {
+        allow get: if owns(k);
+        allow list: if owns(room().hostK) && room().status in ['tally', 'result', 'done'];
+        allow create, update: if owns(k)
+          && room().status == 'voting'
+          && request.resource.data.keys().hasOnly(['item', 'r'])
+          && request.resource.data.r == room().round
+          && request.resource.data.item is string
+          && request.resource.data.item in room().cands
+          && (room().elig == null || k in room().elig)
+          && (!exists(secretPath(k)) || get(secretPath(k)).data.item != request.resource.data.item);
+      }
+
+      match /voted/{k} {
+        allow read: if true;
+        allow create, update: if owns(k)
+          && room().status == 'voting'
+          && request.resource.data.keys().hasOnly(['r'])
+          && request.resource.data.r == room().round
+          && getAfter(ballotPath(k)).data.r == room().round;
+      }
+    }
+  }
+}
