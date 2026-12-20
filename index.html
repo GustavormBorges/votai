@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo.">
 <meta name="twitter:image" content="https://gustavormborges.github.io/votai/icons/og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=22">
+<link rel="manifest" href="manifest.webmanifest?v=23">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -34,7 +34,15 @@
 <style>
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scrollbar-color:rgba(127,127,127,.6) transparent}
+*{scrollbar-width:thin}
+@supports not (scrollbar-color:auto){
+  *{scrollbar-width:auto}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(127,127,127,.6);border-radius:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--ink);font:16px/1.5 var(--fb);overflow-x:clip;transition:background .3s,color .3s}
 button,input,select{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -94,6 +102,12 @@ button.pill:active{transform:scale(.96)}
 .hero{padding:22px 0 6px}
 .logo{display:flex;align-items:center;gap:10px;font-family:var(--fh);font-weight:var(--hw)}
 .logo svg{flex:none}
+button.logo{background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent}
+button.logo:active{transform:scale(.97)}
+.tabs button,.sc,.themes label,.recent a{transition:background-color .15s,border-color .15s,box-shadow .15s,transform .15s}
+.home-foot{margin-top:28px;padding:18px 20px;border-radius:16px;background:var(--surface);color:var(--muted);text-align:center;font-size:14px;line-height:1.5}
+.home-foot b{display:block;color:var(--ink);font-family:var(--fh);font-weight:var(--hw);font-size:18px}
+@media(min-width:1000px){.home-foot{grid-column:1/-1}}
 .hero h1{margin:18px 0 8px}
 .hero .lead{font-size:18px;color:var(--muted);max-width:34em}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--surface);padding:5px;border-radius:14px;margin-top:18px}
@@ -422,6 +436,10 @@ label.check .hint{display:block}
 @keyframes pop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
 @keyframes slidein{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:none}}
 @keyframes fadein{0%{opacity:0}100%{opacity:1}}
+@keyframes mpop{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:none}}
+#modal.on,#alert.on{animation:fadein .2s ease}
+#modal.on .m,#alert.on .m{animation:mpop .22s ease}
+.syn[open] p,.syn[open] .syn-box{animation:fadein .25s ease}
 
 /* ---------- notas ---------- */
 .rate-cta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
@@ -485,7 +503,12 @@ body[data-theme=comida] .cand:not(.has-cover) .art{background:var(--accent)}
 @keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
 
 /* ---------- toque com resposta + transições ---------- */
-.btn{transition:transform .1s,filter .15s}
+.btn{transition:transform .1s,filter .15s,box-shadow .15s}
+@media (hover:hover){
+  .btn:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.18)}
+  .btn:not(:disabled):not(.ghost):not(.soft):not(.danger):hover{filter:brightness(1.07)}
+  .tabs button:not([aria-selected=true]):hover{background:rgba(127,127,127,.14)}
+}
 .btn:not(:disabled):active{transform:scale(.97)}
 .cand[role=button]:not([aria-disabled=true]):active{transform:scale(.975)}
 .sh:active,.home-link:active{transform:scale(.95)}
@@ -598,6 +621,6 @@ body[data-theme=viagem] .res .bar i::after{content:"✈️";position:absolute;ri
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=23"></script>
 </body>
 </html>
