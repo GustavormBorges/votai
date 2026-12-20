@@ -12,6 +12,8 @@ rules_version = '2';
 //  - reads/{k}   indicações que a pessoa marcou como "já li" (público)
 //  - disq/{id}   indicação desclassificada pelo host (pra avisar quem indicou)
 //  - shelf/{id}  estante do clube: vencedores das sessões anteriores
+//  - rates/{id}  nota (1 a 5 estrelas) + comentário de cada pessoa sobre um item da estante
+//  - prog/{k}    progresso de cada pessoa no escolhido da sessão (ex.: 60%, "cap. 12")
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -20,7 +22,7 @@ service cloud.firestore {
       function signed() { return request.auth != null; }
       function str(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
       function themes() { return ['livros', 'filmes', 'series', 'jogos', 'musicas', 'comida', 'viagem', 'geral']; }
-      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at', 'mode', 'vmode', 'deadline', 'meet']; }
+      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at', 'mode', 'vmode', 'deadline', 'meet', 'veto', 'blur', 'reveal']; }
       function modes() { return ['single', 'multi', 'rank']; }
       // capas só de fontes conhecidas
       function coverOk(v) {
@@ -31,7 +33,10 @@ service cloud.firestore {
         return d.get('mode', 'single') in modes()
           && d.get('vmode', 'single') in modes()
           && (d.get('deadline', null) == null || d.get('deadline', null) is timestamp)
-          && (d.get('meet', null) == null || (d.meet is map && d.meet.keys().hasOnly(['at', 'place']) && d.meet.at is timestamp && str(d.meet.place, 0, 120)));
+          && (d.get('meet', null) == null || (d.meet is map && d.meet.keys().hasOnly(['at', 'place']) && d.meet.at is timestamp && str(d.meet.place, 0, 120)))
+          && d.get('veto', false) is bool
+          && d.get('blur', 'off') in ['off', 'all', 'nohost']
+          && (d.get('reveal', null) == null || d.get('reveal', null) is int);
       }
 
       function roomPath() { return /databases/$(database)/documents/rooms/$(c); }
@@ -42,6 +47,7 @@ service cloud.firestore {
       function itemPath(id) { return /databases/$(database)/documents/rooms/$(c)/items/$(id); }
       function secretPath(k) { return /databases/$(database)/documents/rooms/$(c)/secret/$(k); }
       function ballotPath(k) { return /databases/$(database)/documents/rooms/$(c)/ballots/$(k); }
+      function shelfPath(id) { return /databases/$(database)/documents/rooms/$(c)/shelf/$(id); }
 
       function room() { return get(roomPath()).data; }
       function owns(k) { return signed() && exists(nickPath(k)) && get(nickPath(k)).data.uid == request.auth.uid; }
@@ -49,6 +55,8 @@ service cloud.firestore {
       function isMember() { return signed() && exists(uidPath()) && owns(myK()); }
       // apagar a sala: o host marca 'deleting' e depois apaga tudo (a sala por último)
       function hostCleanup() { return owns(room().hostK) && room().status == 'deleting'; }
+      // no fim da sessão o host pode revelar quem indicou o quê (só vale nesta sessão encerrada)
+      function revealed() { let R = room(); return R.status == 'done' && R.get('reveal', null) == R.round; }
 
       // ---------- sala ----------
       allow read: if true;
@@ -162,9 +170,10 @@ service cloud.firestore {
           || (isMember() && room().status == 'lobby' && get(secretPath(myK())).data.item == id);
       }
 
-      // quem indicou o quê: só o próprio dono lê
+      // quem indicou o quê: só o próprio dono lê (todo mundo, depois que o host revela no fim da sessão)
       match /secret/{k} {
-        allow get: if owns(k);
+        allow get: if owns(k) || revealed();
+        allow list: if revealed();
         allow create: if owns(k)
           && room().status == 'lobby'
           && request.resource.data.keys().hasOnly(['item'])
@@ -219,24 +228,67 @@ service cloud.firestore {
           && coverOk(request.resource.data.cover)
           && str(request.resource.data.desc, 0, 2000)
           && str(request.resource.data.method, 0, 20);
+        // depois de revelar, o host anota quem indicou o vencedor
+        allow update: if owns(room().hostK)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['by'])
+          && str(request.resource.data.by, 1, 24);
         allow delete: if owns(room().hostK);
+      }
+
+      // nota de cada pessoa sobre um item da estante (id = <item da estante>_<apelido>)
+      match /rates/{id} {
+        allow read: if true;
+        allow create, update: if owns(request.resource.data.k)
+          && request.resource.data.keys().hasOnly(['sid', 'k', 'stars', 'text', 'at'])
+          && request.resource.data.sid is string
+          && id == request.resource.data.sid + '_' + request.resource.data.k
+          && exists(shelfPath(request.resource.data.sid))
+          && request.resource.data.stars is int
+          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+          && str(request.resource.data.text, 0, 280)
+          && request.resource.data.at == request.time
+          && (resource == null || resource.data.k == request.resource.data.k);
+        allow delete: if hostCleanup() || owns(resource.data.k) || owns(room().hostK);
+      }
+
+      // progresso de cada pessoa no escolhido da sessão
+      match /prog/{k} {
+        allow read: if true;
+        allow create, update: if owns(k)
+          && request.resource.data.keys().hasOnly(['sid', 'pct', 'note', 'at'])
+          && request.resource.data.sid is string
+          && exists(shelfPath(request.resource.data.sid))
+          && request.resource.data.pct is int
+          && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
+          && str(request.resource.data.note, 0, 40)
+          && request.resource.data.at == request.time;
+        allow delete: if hostCleanup() || owns(k);
       }
 
       // ---------- votos ----------
       // vmode 'single': { item, r }   |   'multi' (até 3) e 'rank' (top 3 em ordem): { items: [...], r }
+      // + veto opcional (se o host ligou): { veto: id } conta -1 pra essa indicação. Não vale no voto de minerva.
       function notOwn(k, list) { return !exists(secretPath(k)) || !(get(secretPath(k)).data.item in list); }
+      function vetoOk(k, d, R, picks) {
+        return !('veto' in d) || (R.get('veto', false) == true && R.elig == null
+          && d.veto is string && d.veto in R.cands && notOwn(k, [d.veto]) && !(d.veto in picks));
+      }
       function validBallot(k) {
         let d = request.resource.data;
         let R = room();
         let vm = R.get('vmode', 'single');
         return d.r == R.round
           && (R.elig == null || k in R.elig)
-          && ((vm == 'single' && d.keys().hasOnly(['item', 'r']) && d.item is string && d.item in R.cands && notOwn(k, [d.item]))
-            || (vm in ['multi', 'rank'] && d.keys().hasOnly(['items', 'r']) && d.items is list
-              && d.items.size() >= 1 && d.items.size() <= 3
+          && ((vm == 'single' && d.keys().hasOnly(['item', 'r', 'veto'])
+              && (('item' in d && d.item is string && d.item in R.cands && notOwn(k, [d.item]) && vetoOk(k, d, R, [d.item]))
+                || (!('item' in d) && 'veto' in d && vetoOk(k, d, R, []))))
+            || (vm in ['multi', 'rank'] && d.keys().hasOnly(['items', 'r', 'veto']) && d.items is list
+              && d.items.size() <= 3
+              && (d.items.size() >= 1 || 'veto' in d)
               && d.items.toSet().size() == d.items.size()
               && R.cands.hasAll(d.items)
-              && notOwn(k, d.items)));
+              && notOwn(k, d.items)
+              && vetoOk(k, d, R, d.items)));
       }
       match /ballots/{k} {
         allow get: if owns(k);
