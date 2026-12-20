@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Regras do Votaí — cole tudo isto em Firestore > Regras e clique em Publicar.
 // Ideia geral:
-//  - nicks/{k}   apelidos da sala (públicos)
+//  - nicks/{k}   apelidos da sala (públicos), com o avatar (emoji) opcional
 //  - pins/{k}    PIN de cada apelido: 4 números + 1 letra, ex. 4927G (ninguém lê; só as regras conferem)
 //  - uids/{uid}  qual apelido este aparelho usa
 //  - items/{id}  indicações (públicas, SEM dono)
@@ -110,6 +110,11 @@ service cloud.firestore {
           && getAfter(proofPath()).data.k == k
           && getAfter(proofPath()).data.pin == get(pinPath(k)).data.pin
           && getAfter(uidPath()).data.k == k;
+        // trocar o próprio avatar (um emoji; vazio = volta pras iniciais)
+        allow update: if owns(k)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emoji'])
+          && request.resource.data.emoji is string
+          && request.resource.data.emoji.size() <= 16;
         // sair da sala (o host precisa passar o cargo no mesmo envio) ou exclusão da sala
         allow delete: if hostCleanup() || (owns(k) && getAfter(roomPath()).data.hostK != k);
       }
