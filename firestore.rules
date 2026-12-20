@@ -3,7 +3,7 @@ rules_version = '2';
 // Regras do Votaí — cole tudo isto em Firestore > Regras e clique em Publicar.
 // Ideia geral:
 //  - nicks/{k}   apelidos da sala (públicos)
-//  - pins/{k}    PIN de cada apelido (ninguém lê; só as regras conferem)
+//  - pins/{k}    PIN de cada apelido: 4 números + 1 letra, ex. 4927G (ninguém lê; só as regras conferem)
 //  - uids/{uid}  qual apelido este aparelho usa
 //  - items/{id}  indicações (públicas, SEM dono)
 //  - secret/{k}  qual indicação é de quem (só o próprio dono lê)
@@ -119,7 +119,7 @@ service cloud.firestore {
         allow create: if signed()
           && request.resource.data.keys().hasOnly(['pin'])
           && request.resource.data.pin is string
-          && request.resource.data.pin.matches('^[0-9]{4,8}$')
+          && request.resource.data.pin.matches('^[0-9]{4}[A-Z]$')
           && !exists(nickPath(k))
           && getAfter(nickPath(k)).data.uid == request.auth.uid;
         allow delete: if hostCleanup() || owns(k);
