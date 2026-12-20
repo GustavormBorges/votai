@@ -7,7 +7,7 @@
 <meta name="description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais.">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=17">
+<link rel="manifest" href="manifest.webmanifest?v=18">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -280,15 +280,16 @@ body[data-layout=posters] .cand:has(.syn[open]) .rk{position:static}
 .covbox .pcov{width:56px;height:80px;object-fit:cover;border-radius:6px;display:block}
 textarea{width:100%;padding:10px 14px;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);outline:none;resize:vertical;min-height:96px;font:inherit;color:inherit}
 textarea:focus{border-color:var(--accent)}
-.sugg{display:grid;gap:4px;margin-top:-6px;padding:6px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);max-height:360px;overflow:auto}
-.sg{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px;border:0;border-radius:10px;background:transparent;cursor:pointer;min-height:56px}
+.sugg{display:flex;flex-direction:column;gap:4px;margin-top:-6px;padding:6px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);max-height:360px;overflow:auto}
+.sg{flex:none;display:flex;align-items:center;gap:10px;width:100%;height:auto;text-align:left;padding:8px;border:0;border-radius:10px;background:transparent;cursor:pointer;min-height:56px;color:inherit;font:inherit}
 .sg:hover,.sg:focus-visible{background:var(--surface)}
 .sg-c{flex:none;width:40px;height:56px;border-radius:4px;overflow:hidden;background:var(--surface);display:grid;place-items:center}
 .sg-c img{width:100%;height:100%;object-fit:cover;display:block}
-.sg-t{display:grid;gap:2px}
-.sg-t small{color:var(--muted);font-size:13px}
+.sg-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sg-t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;overflow-wrap:anywhere}
+.sg-t small{color:var(--muted);font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sg-msg{padding:10px;color:var(--muted);font-size:14px}
-.sg-close{border:0;background:transparent;color:var(--muted);font-size:13px;padding:8px;cursor:pointer;text-decoration:underline}
+.sg-close{flex:none;border:0;background:transparent;color:var(--muted);font-size:13px;padding:8px;cursor:pointer;text-decoration:underline}
 .res .hd{align-items:center}
 .res .rcov{width:30px;height:42px;object-fit:cover;border-radius:3px;flex:none}
 .res .hd .t{flex:1}
@@ -568,6 +569,6 @@ body[data-theme=viagem] .res .bar i::after{content:"✈️";position:absolute;ri
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>
