@@ -14,6 +14,8 @@ rules_version = '2';
 //  - shelf/{id}  estante do clube: vencedores das sessões anteriores
 //  - rates/{id}  nota (1 a 5 estrelas) + comentário de cada pessoa sobre um item da estante
 //  - prog/{k}    progresso de cada pessoa no escolhido da sessão (ex.: página 87 de 320 = 27%)
+// Lixeira: a sala ganha trashedAt (o host marca; null = restaurada). Enquanto está na lixeira, ninguém entra,
+// indica nem vota. Salas antigas não têm o campo, por isso sempre se lê com get('trashedAt', null).
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -22,7 +24,7 @@ service cloud.firestore {
       function signed() { return request.auth != null; }
       function str(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
       function themes() { return ['livros', 'filmes', 'series', 'jogos', 'musicas', 'comida', 'viagem', 'geral']; }
-      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at', 'mode', 'vmode', 'deadline', 'meet', 'veto', 'blur', 'reveal']; }
+      function roomKeys() { return ['name', 'theme', 'hostK', 'status', 'round', 'cands', 'elig', 'rounds', 'winner', 'method', 'at', 'mode', 'vmode', 'deadline', 'meet', 'veto', 'blur', 'reveal', 'trashedAt']; }
       function modes() { return ['single', 'multi', 'rank']; }
       // capas só de fontes conhecidas
       function coverOk(v) {
@@ -36,8 +38,17 @@ service cloud.firestore {
           && (d.get('meet', null) == null || (d.meet is map && d.meet.keys().hasOnly(['at', 'place']) && d.meet.at is timestamp && str(d.meet.place, 0, 120)))
           && d.get('veto', false) is bool
           && d.get('blur', 'off') in ['off', 'all', 'nohost']
-          && (d.get('reveal', null) == null || d.get('reveal', null) is int);
+          && (d.get('reveal', null) == null || d.get('reveal', null) is int)
+          && (d.get('trashedAt', null) == null || d.get('trashedAt', null) is timestamp);
       }
+      // sala na lixeira: a data é a hora do servidor (não dá pra inventar), não vale pra sala sendo apagada
+      function trashOk(d, old) {
+        let t = d.get('trashedAt', null);
+        return t == old.get('trashedAt', null)
+          || t == null
+          || (t == request.time && old.status != 'deleting' && d.status != 'deleting');
+      }
+      function live() { return room().get('trashedAt', null) == null; }
 
       function roomPath() { return /databases/$(database)/documents/rooms/$(c); }
       function nickPath(k) { return /databases/$(database)/documents/rooms/$(c)/nicks/$(k); }
@@ -82,7 +93,8 @@ service cloud.firestore {
         && request.resource.data.round >= resource.data.round
         && request.resource.data.cands is list
         && (request.resource.data.elig == null || request.resource.data.elig is list)
-        && extrasOk(request.resource.data);
+        && extrasOk(request.resource.data)
+        && trashOk(request.resource.data, resource.data);
       allow delete: if owns(resource.data.hostK) && resource.data.status == 'deleting';
       // prazo: quando passa a hora, qualquer pessoa logada (ou o servidor) pode fechar a votação
       allow update: if signed()
@@ -103,6 +115,7 @@ service cloud.firestore {
           && str(request.resource.data.nick, 1, 24)
           && existsAfter(roomPath())
           && !(getAfter(roomPath()).data.status in ['done', 'deleting'])
+          && getAfter(roomPath()).data.get('trashedAt', null) == null
           && existsAfter(pinPath(k))
           && getAfter(uidPath()).data.k == k;
         // voltar com o mesmo apelido em outro aparelho (precisa do PIN certo)
@@ -164,10 +177,12 @@ service cloud.firestore {
         allow read: if true;
         allow create: if isMember()
           && room().status == 'lobby'
+          && live()
           && validItem()
           && getAfter(secretPath(myK())).data.item == id;
         allow update: if isMember()
           && room().status == 'lobby'
+          && live()
           && validItem()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note', 'cover', 'desc', 'pages'])
           && get(secretPath(myK())).data.item == id;
@@ -312,7 +327,7 @@ service cloud.firestore {
       match /ballots/{k} {
         allow get: if owns(k);
         allow list: if owns(room().hostK) && room().status in ['tally', 'result', 'done'];
-        allow create, update: if owns(k) && room().status == 'voting' && validBallot(k);
+        allow create, update: if owns(k) && room().status == 'voting' && live() && validBallot(k);
         allow delete: if hostCleanup() || owns(k);
       }
 
@@ -320,6 +335,7 @@ service cloud.firestore {
         allow read: if true;
         allow create, update: if owns(k)
           && room().status == 'voting'
+          && live()
           && request.resource.data.keys().hasOnly(['r'])
           && request.resource.data.r == room().round
           && (room().get('deadline', null) == null || request.time <= room().deadline)

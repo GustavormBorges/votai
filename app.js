@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=24';
+import * as CFG from './config.js?v=25';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -142,6 +142,13 @@ function addRecent(code, name, theme) {
   } catch {}
 }
 
+/* ===== lixeira (só o host; a marca trashedAt fica na sala, a lista só neste aparelho) ===== */
+const TRASH_DAYS = 7;
+function getTrash() { try { return JSON.parse(localStorage.getItem('votai:trash') || '[]'); } catch { return []; } }
+function setTrash(list) { try { localStorage.setItem('votai:trash', JSON.stringify(list.slice(0, 20))); } catch {} }
+function removeTrash(code) { setTrash(getTrash().filter(r => r.code !== code)); }
+const trashEnd = ts => new Date(ts.toMillis() + TRASH_DAYS * 864e5).toLocaleDateString('pt-BR');
+
 function removeRecent(code) {
   try { localStorage.setItem('votai:recent', JSON.stringify(getRecent().filter(r => r.code !== code))); } catch {}
 }
@@ -156,7 +163,7 @@ function go(code, replace = false) {
 addEventListener('popstate', () => route());
 function route() {
   const c = currentCode();
-  if (c) enterRoom(c); else renderHome();
+  if (c) enterRoom(c); else { renderHome(); sweepTrash(); }
 }
 
 const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -185,7 +192,7 @@ function renderHome(msg) {
   stopRoom(); S.code = null; S.room = null; S.nav++;
   document.querySelectorAll('.rev-ov,.opener,.party').forEach(x => x.remove());
   applyTheme(homeTab === 'create' ? homeTheme : 'geral');
-  const recent = getRecent();
+  const recent = getRecent(), trash = getTrash();
   const themeOpts = Object.entries(THEMES).map(([k, t]) => `
     <input type="radio" name="theme" id="th-${k}" value="${k}" ${k === homeTheme ? 'checked' : ''}>
     <label for="th-${k}">${ico(k, 22)}<span>${esc(t.label)}</span></label>`).join('');
@@ -224,9 +231,9 @@ function renderHome(msg) {
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
   </form>`}
   </div>
-  ${recent.length ? `<div class="stack recent home-recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
+  ${recent.length || trash.length ? `<div class="stack recent home-recent" style="margin-top:18px">${recent.length ? '<b>Salas recentes neste aparelho</b>' : ''}
     ${recent.map(r => { const th = THEMES[r.theme] ? r.theme : 'geral'; return `<div class="rrow" data-theme="${th}"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span class="ri">${ico(th, 20)}</span><span class="rn">${esc(r.name)}</span><span class="rc">${esc(r.code)}</span></a>
-      <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}</div>` : ''}
+      <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}${trashHTML(trash)}</div>` : ''}
   <footer class="home-foot"><b>Votaí</b>Decide junto, vota em segredo.<br>Sem conta, sem anúncios. Feito pra grupos de amigos.</footer></div>`;
   refreshInstall();
 }
@@ -533,6 +540,16 @@ function update() {
   if (!Object.values(S.ready).every(Boolean)) return;
   const R = S.room;
   if (!R) { stopRoom(); removeRecent(S.code); history.replaceState({}, '', linkFor('')); return renderHome('Essa sala foi apagada pelo host.'); }
+  if (R.trashedAt && R.status !== 'deleting') {
+    // sala na lixeira: fora do ar pra todos; só o host restaura ou apaga de vez (os dados continuam lá)
+    S.mounted = false;
+    applyTheme(R.theme);
+    const host = !!S.myK && S.myK === R.hostK;
+    app.innerHTML = headerHTML(false) + `<div class="banner trash-msg"><h2>Sala na lixeira</h2>
+      <p class="muted">${host ? `Dá pra restaurar até ${trashEnd(R.trashedAt)}. Depois disso a sala é apagada de vez.` : 'O host mandou esta sala para a lixeira. Se ele restaurar, ela volta ao ar.'}</p>
+      ${host ? `<div class="row"><button class="btn" data-act="trash-restore" data-code="${esc(S.code)}">Restaurar a sala</button><button class="btn ghost danger" data-act="trash-purge" data-code="${esc(S.code)}">Apagar de vez</button></div>` : ''}</div>`;
+    return;
+  }
   if (R.status === 'deleting') {
     // o host está apagando: os apelidos somem antes da sala, então isso vem antes de checar o apelido
     S.mounted = false;
@@ -1903,7 +1920,56 @@ async function purgeRoom(code, R) {
   b.delete(roomRef(code, 'nicks', hostK));
   b.delete(roomRef(code));
   await b.commit();
+  removeRecent(code); removeTrash(code);
+}
+// manda a sala pra lixeira / traz de volta (só o host; as regras conferem)
+async function trashRoom(code, R) {
+  await updateDoc(roomRef(code), { trashedAt: serverTimestamp() });
   removeRecent(code);
+  setTrash([{ code, name: R.name, theme: R.theme }, ...getTrash().filter(r => r.code !== code)]);
+}
+async function trashRestore(code) {
+  const rs = await getDoc(roomRef(code));
+  if (!rs.exists()) { removeTrash(code); if (!currentCode()) renderHome(); toast('Essa sala não existe mais.'); return; }
+  const R = rs.data();
+  if (R.trashedAt) await updateDoc(roomRef(code), { trashedAt: null });
+  removeTrash(code); addRecent(code, R.name, R.theme);
+  if (!currentCode()) renderHome();
+  toast('Sala restaurada.');
+}
+async function trashPurge(code) {
+  const rs = await getDoc(roomRef(code));
+  if (!rs.exists()) { removeTrash(code); if (!currentCode()) renderHome(); return; }
+  const R = rs.data();
+  if (!await confirmDelete(R.name, code)) return;
+  await purgeRoom(code, R);
+  if (!currentCode()) renderHome();
+  toast('Sala apagada.');
+}
+// ao abrir a Home: apaga de vez o que passou de 7 dias, sempre conferindo o servidor (a lista local pode estar velha)
+let swept = false;
+async function sweepTrash() {
+  if (swept || !S.uid) return;
+  swept = true;
+  let changed = false;
+  for (const t of getTrash()) {
+    try {
+      const rs = await getDoc(roomRef(t.code));
+      const at = rs.exists() ? rs.data().trashedAt : null;
+      const k = at ? await myMembership(t.code) : null;
+      if (!at || !k || k !== rs.data().hostK) { removeTrash(t.code); changed = true; continue; } // sumiu, restaurada ou não sou mais o host
+      if (Date.now() - at.toMillis() >= TRASH_DAYS * 864e5) { await purgeRoom(t.code, rs.data()); changed = true; }
+    } catch {}
+  }
+  if (changed && !currentCode()) renderHome();
+}
+function trashHTML(list) {
+  if (!list.length) return '';
+  return `<details class="trashbox"><summary><b>Lixeira (${list.length})</b></summary>
+    <p class="small muted">Dá pra restaurar por ${TRASH_DAYS} dias. Depois disso a sala é apagada de vez.</p>
+    ${list.map(r => `<div class="rrow" data-theme="${THEMES[r.theme] ? r.theme : 'geral'}"><span class="rn" style="flex:1">${esc(r.name)}</span>
+      <button class="btn ghost" data-act="trash-restore" data-code="${esc(r.code)}">Restaurar</button>
+      <button class="trash" data-act="trash-purge" data-code="${esc(r.code)}" aria-label="Apagar de vez a sala ${esc(r.name)}" title="Apagar de vez">${ico('trash', 20)}</button></div>`).join('')}</details>`;
 }
 // sair da sala: apaga os meus dados. Antes da votação, minha indicação sai junto.
 // O host só sai passando o cargo (newHostK) no mesmo envio.
@@ -1953,12 +2019,12 @@ async function recentTrash(code) {
     .sort((a, b) => a.nick.localeCompare(b.nick));
   const opts = [];
   if (others.length) opts.push({ v: 'pass', label: '👑 Sair e passar o host' });
-  opts.push({ v: 'delete', label: '🗑️ Apagar a sala', cls: 'danger' });
-  const what = await choose(`Você é o host de "${R.name}"`, others.length ? 'O que você quer fazer?' : 'Você está sozinho na sala, então só dá pra apagar.', opts);
-  if (what === 'delete') {
-    if (!await confirmDelete(R.name, code)) return;
-    await purgeRoom(code, R);
-    renderHome(); toast('Sala apagada.');
+  opts.push({ v: 'trash', label: `🗑️ Mover para a lixeira (${TRASH_DAYS} dias)`, cls: 'danger' });
+  const what = await choose(`Você é o host de "${R.name}"`, others.length ? 'O que você quer fazer?' : 'Você está sozinho na sala, então só dá pra mandar pra lixeira.', opts);
+  if (what === 'trash') {
+    if (!await ask('Mover para a lixeira?', `"${R.name}" sai do ar pra todo mundo. Dá pra restaurar por ${TRASH_DAYS} dias; depois disso a sala é apagada de vez.`, 'Mover para a lixeira', true)) return;
+    await trashRoom(code, R);
+    renderHome(); toast('Sala na lixeira. Dá pra restaurar por 7 dias.');
   } else if (what === 'pass') {
     const nk = await choose('Quem vai ser o novo host?', 'Escolha um participante. Depois disso você sai da sala.', others.map(o => ({ v: o.k, label: o.nick })));
     if (!nk) return;
@@ -2007,6 +2073,8 @@ app.addEventListener('click', e => {
   if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); $('.sc[aria-pressed=true]')?.focus({ preventScroll: true }); return; }
   if (act === 'home') { e.preventDefault(); go(''); return; }
   if (act === 'recent') { e.preventDefault(); go(el.dataset.code); return; }
+  if (act === 'trash-restore') { guarded(el, () => trashRestore(el.dataset.code)); return; }
+  if (act === 'trash-purge') { guarded(el, () => trashPurge(el.dataset.code)); return; }
   if (act === 'recent-trash') { e.preventDefault(); guarded(el, () => recentTrash(el.dataset.code)); return; }
   if (act === 'shelf-open') { openShelfItem(el.dataset.id); return; }
   if (act === 'share') { share(); return; }

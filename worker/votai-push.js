@@ -108,6 +108,7 @@ async function handleSub(env, fs, room, body) {
 async function handleNotify(env, fs, cfg, room, body) {
   const R = await fs.get(`rooms/${room}`);
   if (!R) throw httpErr(404, 'sala não encontrada');
+  if (isTrashed(R)) throw httpErr(409, 'sala na lixeira');
   const t = THEMES[R.theme] || THEMES.geral;
   const link = `${cfg.SITE}?sala=${room}`;
 
@@ -212,6 +213,7 @@ async function cron(env) {
   const voting = await fs.query('rooms', 'status', 'voting', token);
   for (const d of voting) {
     const R = d.data, room = d.id;
+    if (isTrashed(R)) continue; // sala na lixeira não fecha nem avisa
     const dl = R.deadline ? Date.parse(R.deadline) : NaN;
     if (isNaN(dl)) continue;
     const link = `${cfg.SITE}?sala=${room}`;
@@ -240,7 +242,7 @@ async function cron(env) {
   const soon = await fs.queryRange('rooms', 'meet.at', new Date(now).toISOString(), new Date(now + 24 * 3600e3).toISOString(), token);
   for (const d of soon) {
     const R = d.data, room = d.id;
-    if (R.status !== 'done') continue;
+    if (R.status !== 'done' || isTrashed(R)) continue;
     const at = R.meet && R.meet.at ? Date.parse(R.meet.at) : NaN;
     if (isNaN(at) || at < now || at - now > 24 * 3600e3) continue;
     const key = `n:m24:${room}:${at}`;
@@ -364,7 +366,9 @@ function decodeValue(v) {
   if ('mapValue' in v) return decodeFields(v.mapValue.fields || {});
   return null;
 }
-function decodeFields(f) { const o = {}; for (const k in f) o[k] = decodeValue(f[k]); return o; }
+// trashedAt vem como timestamp (string) quando a sala está na lixeira; null (nullValue) ou ausente = sala normal
+export function isTrashed(R) { return typeof R.trashedAt === 'string' && R.trashedAt !== ''; }
+export function decodeFields(f) { const o = {}; for (const k in f) o[k] = decodeValue(f[k]); return o; }
 function tokenUid(token) {
   try {
     const p = JSON.parse(new TextDecoder().decode(b64uDecode(token.split('.')[1])));
