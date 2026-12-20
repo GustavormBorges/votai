@@ -234,9 +234,10 @@ async function cron(env) {
     }
   }
   // 2) encontros nas próximas 24h (lembrete na véspera)
-  const done = await fs.query('rooms', 'status', 'done');
-  for (const d of done) {
+  const soon = await fs.queryRange('rooms', 'meet.at', new Date(now).toISOString(), new Date(now + 24 * 3600e3).toISOString());
+  for (const d of soon) {
     const R = d.data, room = d.id;
+    if (R.status !== 'done') continue;
     const at = R.meet && R.meet.at ? Date.parse(R.meet.at) : NaN;
     if (isNaN(at) || at < now || at - now > 24 * 3600e3) continue;
     const key = `n:m24:${room}:${at}`;
@@ -324,6 +325,17 @@ function firestore(cfg) {
       const res = await fetch(`${base}:runQuery?key=${encodeURIComponent(cfg.API_KEY)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } }, limit: 300 } }),
+      });
+      if (!res.ok) throw httpErr(502, `firestore query ${res.status}`);
+      const rows = await res.json();
+      return rows.filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), data: decodeFields(r.document.fields || {}) }));
+    },
+    // salas com campo de data (timestamp) entre dois instantes ISO; campo único, sem índice composto
+    async queryRange(collection, field, fromISO, toISO) {
+      const f = (op, iso) => ({ fieldFilter: { field: { fieldPath: field }, op, value: { timestampValue: iso } } });
+      const res = await fetch(`${base}:runQuery?key=${encodeURIComponent(cfg.API_KEY)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { compositeFilter: { op: 'AND', filters: [f('GREATER_THAN_OR_EQUAL', fromISO), f('LESS_THAN_OR_EQUAL', toISO)] } }, limit: 300 } }),
       });
       if (!res.ok) throw httpErr(502, `firestore query ${res.status}`);
       const rows = await res.json();

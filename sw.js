@@ -2,7 +2,7 @@
 //  - mostra as notificações (inclusive as que chegam com o app fechado, via push)
 //  - traz o app de volta quando a pessoa toca na notificação
 //  - deixa o app instalável e mostra a última página salva se a internet cair
-const VERSION = 'v19';
+const VERSION = 'v20';
 const CACHE = 'votai-' + VERSION;
 
 self.addEventListener('install', e => {
@@ -14,11 +14,11 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-// Páginas: sempre busca na internet (versão nova); sem internet, usa a cópia salva.
+// Páginas: sempre confere com o servidor (no-cache pula os ~10 min de cache do GitHub Pages); sem internet, usa a cópia salva.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.mode !== 'navigate' || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(fetch(req).then(res => {
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)).catch(() => {}); }
     return res;
   }).catch(() => caches.match('./').then(r => r || Response.error())));
