@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=14';
+import * as CFG from './config.js?v=15';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -56,7 +56,7 @@ function ask(title, text, okLabel = 'Confirmar', danger = false) {
 
 /* ================= temas ================= */
 const ICON = {
-  livros: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  livros: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
   filmes: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/>',
   series: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="m8 2 4 4 4-4"/>',
   jogos: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="13.5" r="1"/>',
@@ -76,14 +76,14 @@ const ico = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" 
 
 // seen: [botão, "fulano já ___", "fulanos já ___"]
 const THEMES = {
-  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#ede2c9', seen: ['Já li', 'já leu', 'já leram'] },
-  filmes:  { label: 'Filmes',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c', seen: ['Já vi', 'já viu', 'já viram'] },
-  series:  { label: 'Séries',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324', seen: ['Já vi', 'já viu', 'já viram'] },
-  jogos:   { label: 'Jogos',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a', seen: ['Já joguei', 'já jogou', 'já jogaram'] },
-  musicas: { label: 'Músicas', um: 'música',  uns: 'músicas',  o: 'a', field: 'Música ou álbum', note: 'Artista', ex: 'Construção', exNote: 'Chico Buarque', ask: 'O que vai tocar?', layout: 'vinyl', bg: '#121212', seen: ['Já ouvi', 'já ouviu', 'já ouviram'] },
-  comida:  { label: 'Comida',  um: 'opção',   uns: 'opções',   o: 'a', field: 'Prato ou restaurante', note: 'Detalhe', ex: 'Pizza', exNote: 'Pizzaria do bairro', ask: 'O que a gente come?', layout: 'menu', bg: '#fff7ec', seen: ['Já comi', 'já comeu', 'já comeram'] },
-  viagem:  { label: 'Viagem',  um: 'destino', uns: 'destinos', o: 'o', field: 'Destino', note: 'Detalhe', ex: 'Chapada Diamantina', exNote: 'Bahia', ask: 'Pra onde a gente vai?', layout: 'postcard', bg: '#e6f3f1', seen: ['Já fui', 'já foi', 'já foram'] },
-  geral:   { label: 'Livre',   um: 'opção',   uns: 'opções',   o: 'a', field: 'Sua opção', note: 'Detalhe', ex: 'Sábado à tarde', exNote: '', ask: 'O que o grupo escolhe?', layout: 'list', bg: '#ffffff', seen: ['Já conheço', 'já conhece', 'já conhecem'] },
+  livros:  { label: 'Livros', room: 'Clube do livro de janeiro',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#ede2c9', seen: ['Já li', 'já leu', 'já leram'] },
+  filmes:  { label: 'Filmes', room: 'Cineminha de sexta',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c', seen: ['Já vi', 'já viu', 'já viram'] },
+  series:  { label: 'Séries', room: 'Próxima série da galera',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324', seen: ['Já vi', 'já viu', 'já viram'] },
+  jogos:   { label: 'Jogos', room: 'Jogatina de sábado',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a', seen: ['Já joguei', 'já jogou', 'já jogaram'] },
+  musicas: { label: 'Músicas', room: 'Playlist da viagem', um: 'música',  uns: 'músicas',  o: 'a', field: 'Música ou álbum', note: 'Artista', ex: 'Construção', exNote: 'Chico Buarque', ask: 'O que vai tocar?', layout: 'vinyl', bg: '#121212', seen: ['Já ouvi', 'já ouviu', 'já ouviram'] },
+  comida:  { label: 'Comida', room: 'Onde vamos jantar?',  um: 'opção',   uns: 'opções',   o: 'a', field: 'Prato ou restaurante', note: 'Detalhe', ex: 'Pizza', exNote: 'Pizzaria do bairro', ask: 'O que a gente come?', layout: 'menu', bg: '#ffc72c', seen: ['Já comi', 'já comeu', 'já comeram'] },
+  viagem:  { label: 'Viagem', room: 'Férias de julho',  um: 'destino', uns: 'destinos', o: 'o', field: 'Destino', note: 'Detalhe', ex: 'Chapada Diamantina', exNote: 'Bahia', ask: 'Pra onde a gente vai?', layout: 'postcard', bg: '#e6f3f1', seen: ['Já fui', 'já foi', 'já foram'] },
+  geral:   { label: 'Livre', room: 'Decisão da turma',   um: 'opção',   uns: 'opções',   o: 'a', field: 'Sua opção', note: 'Detalhe', ex: 'Sábado à tarde', exNote: '', ask: 'O que o grupo escolhe?', layout: 'list', bg: '#ffffff', seen: ['Já conheço', 'já conhece', 'já conhecem'] },
 };
 const MODES = {
   single: { label: '1 voto por pessoa', short: '1 voto' },
@@ -199,12 +199,12 @@ function renderHome(msg) {
     <p class="small muted">Recebeu um link? É só abrir que já cai na sala.</p>
   </form>` : `
   <form class="box stack" data-form="create" autocomplete="off" novalidate>
-    <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: Clube do livro de janeiro" required></label>
+    <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: ${esc((THEMES[homeTheme] || THEMES.geral).room)}" required></label>
     <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes">${themeOpts}</div></div>
     <label>Como votar<select id="c-mode">${modeOptions('single')}</select></label>
-    <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: xinginpin" required autocapitalize="off"></label>
-    <label>PIN (4 a 8 números) <span class="hint">Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
-      <input id="c-pin" inputmode="numeric" maxlength="8" placeholder="1234" autocomplete="off"></label>
+    <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: Gustavo supremo criador do site" required autocapitalize="off"></label>
+    <label>PIN (4 números + 1 letra no final) <span class="hint">Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
+      <input id="c-pin" inputmode="text" maxlength="6" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
     <p class="err" id="c-err"></p>
     <button class="btn block">Criar sala</button>
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
@@ -274,32 +274,65 @@ function renderJoin(msg) {
   <form class="box stack" data-form="join" autocomplete="off" novalidate style="margin-top:18px">
     <h2>Entrar na sala</h2>
     <p class="muted">${esc(t.ask)}</p>
-    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: xinginpin" required autocapitalize="off"></label>
-    <label>PIN (4 a 8 números) <span class="hint">Se você já entrou de outro aparelho, use o mesmo apelido e o mesmo PIN.</span>
-      <input id="j-pin" inputmode="numeric" maxlength="8" placeholder="1234" autocomplete="off"></label>
+    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: Gustavo supremo criador do site" required autocapitalize="off"></label>
+    <label>PIN (4 números + 1 letra no final) <span class="hint">Se você já entrou de outro aparelho, use o mesmo apelido e o mesmo PIN.</span>
+      <input id="j-pin" inputmode="text" maxlength="8" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
     <p class="err" id="j-err">${esc(msg || '')}</p>
     <button class="btn block">Entrar</button>
   </form>`;
 }
 
-function validNickPin(nick, pin) {
+// PIN: 4 números + 1 letra maiúscula no final (ex.: 4927G).
+// PINs antigos (4 a 8 números) ainda valem pra quem volta com um apelido que já existe.
+const PIN_RE = /^[0-9]{4}[A-Z]$/, OLD_PIN_RE = /^[0-9]{4,8}$/;
+const PIN_EX = '4927G';
+// limpa o que a pessoa digita: maiúscula, só números nas 4 primeiras posições e 1 letra no final
+function sanitizePin(raw, allowOld) {
+  const s = String(raw || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^0-9A-Z]/g, '');
+  let out = '', msg = '';
+  for (const ch of s) {
+    const digit = ch >= '0' && ch <= '9';
+    if (/[A-Z]$/.test(out)) { msg = 'A letra vai só no final. O PIN já está completo.'; break; }
+    if (digit) {
+      if (out.length < 4 || (allowOld && out.length < 8)) out += ch;
+      else { msg = `Agora falta só 1 letra no final (ex.: ${PIN_EX}).`; break; }
+    } else if (out.length === 4) out += ch;
+    else if (out.length < 4) msg = `Primeiro vêm os 4 números, a letra fica no final (ex.: ${PIN_EX}).`;
+    else { msg = 'Esse PIN antigo é só de números.'; break; }
+  }
+  return { out, msg };
+}
+function pinProblem(pin) {
+  if (!pin) return `Crie um PIN: 4 números e 1 letra no final (ex.: ${PIN_EX}).`;
+  if (/[^0-9A-Z]/.test(pin)) return `O PIN só tem números e 1 letra no final (ex.: ${PIN_EX}).`;
+  const digits = (pin.match(/^[0-9]*/) || [''])[0].length;
+  if (digits < 4 && /[A-Z]/.test(pin)) return `Primeiro vêm os 4 números, a letra fica no final (ex.: ${PIN_EX}).`;
+  if (digits < 4) return `Faltam ${4 - digits} ${4 - digits === 1 ? 'número' : 'números'} e a letra no final (ex.: ${PIN_EX}).`;
+  if (digits === 4 && pin.length === 4) return `Falta a letra no final (ex.: ${PIN_EX}).`;
+  if (digits > 4) return `São só 4 números e depois 1 letra (ex.: ${PIN_EX}).`;
+  if (!PIN_RE.test(pin)) return `O PIN é 4 números e 1 letra no final (ex.: ${PIN_EX}).`;
+  return '';
+}
+function validNickPin(nick, pin, allowOld = false) {
   if (!String(nick || '').trim()) throw new UserErr('Escolha um apelido.');
   const k = nickKey(nick);
   if (k.length < 2) throw new UserErr('O apelido precisa ter pelo menos 2 letras ou números.');
-  pin = String(pin || '');
-  if (!pin) throw new UserErr('Crie um PIN de 4 a 8 números.');
-  if (/\D/.test(pin)) throw new UserErr('O PIN só pode ter números (0 a 9).');
-  if (pin.length < 4) throw new UserErr(`O PIN precisa ter pelo menos 4 números. Faltam ${4 - pin.length}.`);
-  if (pin.length > 8) throw new UserErr('O PIN pode ter no máximo 8 números.');
+  pin = String(pin || '').trim().toUpperCase();
+  if (allowOld && OLD_PIN_RE.test(pin)) return k;
+  const why = pinProblem(pin);
+  if (why) throw new UserErr(why);
   return k;
 }
 
-async function doJoin(nickRaw, pin) {
+async function doJoin(nickRaw, pinRaw) {
   const nick = cleanText(nickRaw, 20);
-  const k = validNickPin(nick, pin);
+  const pin = String(pinRaw || '').trim().toUpperCase();
+  const k = validNickPin(nick, pin, true);
   const nref = rref('nicks', k);
   const ns = await getDoc(nref);
   const b = writeBatch(db);
+  // apelido novo: PIN tem que ser no formato novo (o antigo só serve pra voltar)
+  if (!ns.exists() && !PIN_RE.test(pin)) throw new UserErr(pinProblem(pin) || `O PIN é 4 números e 1 letra no final (ex.: ${PIN_EX}).`);
   if (!ns.exists()) {
     b.set(nref, { uid: S.uid, nick, at: serverTimestamp() });
     b.set(rref('pins', k), { pin });
@@ -332,6 +365,7 @@ async function doJoin(nickRaw, pin) {
 }
 
 async function doCreate(nameRaw, theme, nickRaw, pin, mode = 'single') {
+  pin = String(pin || '').trim().toUpperCase();
   if (!MODES[mode]) mode = 'single';
   const name = cleanText(nameRaw, 60);
   if (!name) throw new UserErr('Dá um nome pra sala.');
@@ -1862,7 +1896,7 @@ app.addEventListener('click', e => {
 });
 
 app.addEventListener('change', e => {
-  if (e.target.name === 'theme') { homeTheme = e.target.value; applyTheme(homeTheme); }
+  if (e.target.name === 'theme') { homeTheme = e.target.value; applyTheme(homeTheme); const n = $('#c-name'); if (n && THEMES[homeTheme]) n.placeholder = 'Ex.: ' + THEMES[homeTheme].room; }
   if (e.target.id === 'dl-sel') { const c = $('#dl-custom'); if (c) { c.hidden = e.target.value !== 'custom'; if (!c.hidden) { c.min = toLocalInput(new Date()); c.focus(); } } }
 });
 app.addEventListener('input', e => {
@@ -1874,8 +1908,10 @@ app.addEventListener('input', e => {
   }
   if (e.target.id === 'n-desc') e.target.dataset.auto = '0';
   if (e.target.id === 'c-pin' || e.target.id === 'j-pin') {
-    const v = e.target.value, d = v.replace(/\D/g, '').slice(0, 8);
-    if (v !== d) { e.target.value = d; const er = e.target.closest('form')?.querySelector('.err'); if (er) er.textContent = 'O PIN só aceita números.'; }
+    const v = e.target.value, { out, msg } = sanitizePin(v, e.target.id === 'j-pin');
+    const er = e.target.closest('form')?.querySelector('.err');
+    if (v !== out) e.target.value = out;
+    if (er) er.textContent = msg;
   }
 });
 app.addEventListener('keydown', e => {

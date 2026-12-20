@@ -7,7 +7,7 @@
 <meta name="description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais.">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=14">
+<link rel="manifest" href="manifest.webmanifest?v=15">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display&family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,600&family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=Special+Elite&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@500;700;800&family=Press+Start+2P&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display&family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,600&family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=Special+Elite&family=Lilita+One&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@500;700;800&family=Press+Start+2P&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -33,7 +33,7 @@ body[data-theme=filmes],.rrow[data-theme=filmes]{--fh:'Bebas Neue',Impact,sans-s
 body[data-theme=series],.rrow[data-theme=series]{--fh:'Outfit',system-ui,sans-serif;--hw:800;--hls:-.02em;--bg:#0b1324;--surface:#132039;--card:#1a2a4a;--ink:#eef2ff;--muted:#a8b3cf;--line:#26385e;--accent:#4cc9f0;--on-accent:#061226;--good:#4cc9f0;color-scheme:dark}
 body[data-theme=jogos],.rrow[data-theme=jogos]{--fh:'Press Start 2P',monospace;--hw:400;--hls:0;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#11151a;--surface:#1b222a;--card:#222b35;--ink:#eafff0;--muted:#9fb3a7;--line:#33414f;--accent:#6be675;--on-accent:#08200c;--good:#6be675;color-scheme:dark}
 body[data-theme=musicas],.rrow[data-theme=musicas]{--fh:'Space Grotesk',system-ui,sans-serif;--hw:700;--hls:-.03em;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#121212;--surface:#1c1c1c;--card:#242424;--ink:#fafafa;--muted:#a7a7a7;--line:#333;--accent:#ff3d7f;--on-accent:#fff;--good:#ff3d7f;color-scheme:dark}
-body[data-theme=comida],.rrow[data-theme=comida]{--fh:'Fraunces',Georgia,serif;--hw:600;--hls:-.01em;--bg:#fff7ec;--surface:#fbe9d4;--card:#fffdf9;--ink:#2a1a12;--muted:#7a5a48;--line:#ecd3b8;--accent:#d7432b;--on-accent:#fff;--good:#2f7d3a;color-scheme:light}
+body[data-theme=comida],.rrow[data-theme=comida]{--fh:'Lilita One','Arial Black',system-ui,sans-serif;--hw:400;--hls:.01em;--bg:#ffc72c;--surface:#ffe28a;--card:#ffffff;--ink:#2b1408;--muted:#6e3b12;--line:#f0b000;--accent:#d62300;--on-accent:#fff;--good:#d62300;color-scheme:light}
 body[data-theme=viagem],.rrow[data-theme=viagem]{--fh:'DM Serif Display',Georgia,serif;--hw:400;--hls:0;--bg:#e6f3f1;--surface:#d3ebe7;--card:#fffdf7;--ink:#12343b;--muted:#4b6c72;--line:#b8d8d3;--accent:#0e7c86;--on-accent:#fff;--good:#e07a5f;color-scheme:light}
 
 /* ---------- base ---------- */
@@ -97,7 +97,7 @@ button.pill:active{transform:scale(.96)}
 .recent .rn{flex:1;min-width:0;font-family:var(--fh);font-weight:var(--hw);letter-spacing:var(--hls);font-size:17px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recent .rc{flex:none;font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
 .rrow .trash{background:var(--card);border-color:var(--line)}
-.rrow[data-theme=livros] a{border-radius:3px;border-color:var(--line);background-image:linear-gradient(var(--accent),var(--accent)),repeating-linear-gradient(transparent 0 19px,rgba(60,100,150,.12) 19px 20px);background-size:100% 1.5px,100% 100%;background-position:0 7px,0 12px;background-repeat:no-repeat,repeat;box-shadow:0 4px 10px rgba(80,55,20,.12)}
+.rrow[data-theme=livros] a{border-radius:3px;border-color:var(--line);box-shadow:0 4px 10px rgba(80,55,20,.12)}
 .rrow[data-theme=livros] .rc{font-family:'Special Elite',ui-monospace,monospace}
 .rrow[data-theme=filmes] a,.rrow[data-theme=series] a{background:linear-gradient(135deg,var(--card),var(--bg));border-color:transparent}
 .rrow[data-theme=filmes] .rn,.rrow[data-theme=series] .rn{font-size:20px}
@@ -135,7 +135,7 @@ body[data-theme=jogos] .mine-card .t{font-size:13px;line-height:1.6}
 .section-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:22px 0 10px}
 .empty{padding:26px 16px;text-align:center;color:var(--muted);border:1.5px dashed var(--line);border-radius:16px}
 #host{display:contents}
-.hostbar{position:sticky;bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 28%);display:grid;gap:8px;z-index:5}
+.hostbar{padding:12px 0 calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
 .hostbar .lbl{font-size:13px;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:6px}
 details.cfg summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 
@@ -166,33 +166,29 @@ button.cand:not(:disabled):active{transform:scale(.98)}
 
 /* livros: cards com a capa em formato de livro (lombada + sombra) */
 body[data-layout=shelf] .cands{gap:18px}
-body[data-layout=shelf] .cand{border:0;border-radius:3px;padding:26px 16px 26px;gap:16px;align-items:flex-start;background-color:var(--card);
-  background-image:linear-gradient(var(--accent),var(--accent)),linear-gradient(var(--accent),var(--accent)),repeating-linear-gradient(transparent 0 27px,rgba(60,100,150,.14) 27px 28px);
-  background-size:100% 1.5px,100% 1px,100% 100%;background-position:0 11px,0 15px,0 22px;background-repeat:no-repeat,no-repeat,repeat;
-  box-shadow:0 1px 0 rgba(0,0,0,.05),0 7px 14px rgba(80,55,20,.16);transform:rotate(-.5deg)}
-body[data-layout=shelf] .cand:nth-child(even){transform:rotate(.6deg)}
+body[data-layout=shelf] .cand{border:0;border-radius:3px;padding:20px 16px 26px;gap:16px;align-items:flex-start;background:var(--card);
+  box-shadow:0 1px 0 rgba(0,0,0,.05),0 7px 14px rgba(80,55,20,.16)}
 body[data-layout=shelf] .cand::after{content:"";position:absolute;left:50%;bottom:7px;width:12px;height:12px;border-radius:50%;transform:translateX(-50%);background:var(--bg);box-shadow:inset 0 1.5px 2px rgba(60,40,15,.35)}
 body[data-layout=shelf] .cand .art{position:relative;flex:none;width:66px;height:98px;border-radius:2px;display:grid;place-items:center;overflow:visible;background:linear-gradient(160deg,color-mix(in srgb,var(--bk),#fff 10%),color-mix(in srgb,var(--bk),#000 35%));box-shadow:2px 4px 8px rgba(60,40,15,.3)}
 body[data-layout=shelf] .cand .art::after{content:attr(data-i);font:800 34px/1 'Playfair Display',Georgia,serif;color:rgba(255,255,255,.92)}
-body[data-layout=shelf] .cand .art::before{content:"";position:absolute;top:-8px;left:50%;width:44px;height:16px;transform:translateX(-50%) rotate(-3deg);background:rgba(240,220,150,.7);box-shadow:0 1px 2px rgba(0,0,0,.08);z-index:2}
+body[data-layout=shelf] .cand .art::before{content:"";position:absolute;top:-8px;left:50%;width:44px;height:16px;transform:translateX(-50%);background:rgba(240,220,150,.7);box-shadow:0 1px 2px rgba(0,0,0,.08);z-index:2}
 body[data-layout=shelf] .cand.has-cover .art{width:66px;height:98px;background:#ddd}
 body[data-layout=shelf] .cand.has-cover .art::after{content:none}
 body[data-layout=shelf] .cand .art img.cov{border-radius:2px}
 body[data-layout=shelf] .cand .t{font-family:'Playfair Display',Georgia,serif;font-weight:800;font-size:20px;line-height:1.25}
 body[data-layout=shelf] .cand .n{font-style:normal}
-body[data-layout=shelf] .cand .tag{background:transparent;border:1.5px solid var(--accent);color:var(--accent);transform:rotate(-4deg)}
+body[data-layout=shelf] .cand .tag{background:transparent;border:1.5px solid var(--accent);color:var(--accent)}
 body[data-layout=shelf] .cand.voted{box-shadow:0 0 0 2.5px var(--accent),0 7px 14px rgba(80,55,20,.16)}
 body[data-layout=shelf] .cand.voted .tag{background:var(--accent);color:#fff}
 body[data-layout=shelf] .cand:has(.syn[open]) .art::before,body[data-layout=shelf] .cand:has(.syn[open])::after{display:none}
-body[data-layout=shelf] .cand:has(.syn[open]){transform:none}
 body[data-theme=livros] .banner h2{font-style:italic}
 body[data-theme=livros] .top .kicker,body[data-theme=livros] .pill,body[data-theme=livros] .cand .n,body[data-theme=livros] .cand .tag,body[data-theme=livros] .section-h .muted,body[data-theme=livros] .chip,body[data-theme=livros] .sh small,body[data-theme=livros] .rc{font-family:'Special Elite',ui-monospace,monospace;letter-spacing:.01em}
 body[data-theme=livros] .box{background:var(--card);border-radius:4px;border:1px solid var(--line);box-shadow:0 1px 0 rgba(0,0,0,.04),0 8px 18px rgba(80,55,20,.10)}
-body[data-layout=shelf] .cand.cand:has(.syn[open]){background:linear-gradient(160deg,color-mix(in srgb,var(--bk),#000 20%),color-mix(in srgb,var(--bk),#000 62%));transform:none}
-body[data-theme=livros] .winner{border-radius:4px;background-color:var(--card);background-image:linear-gradient(var(--accent),var(--accent)),linear-gradient(var(--accent),var(--accent)),repeating-linear-gradient(transparent 0 27px,rgba(60,100,150,.13) 27px 28px);background-size:100% 1.5px,100% 1px,100% 100%;background-position:0 12px,0 16px,0 24px;background-repeat:no-repeat,no-repeat,repeat;box-shadow:0 1px 0 rgba(0,0,0,.05),0 10px 22px rgba(80,55,20,.18);padding-top:34px}
+body[data-layout=shelf] .cand.cand:has(.syn[open]){background:linear-gradient(160deg,color-mix(in srgb,var(--bk),#000 20%),color-mix(in srgb,var(--bk),#000 62%))}
+body[data-theme=livros] .winner{border-radius:4px;background:var(--card);box-shadow:0 1px 0 rgba(0,0,0,.05),0 10px 22px rgba(80,55,20,.18);padding-top:34px}
 body[data-theme=livros] .winner .art-big{width:92px;height:136px;border-radius:2px 6px 6px 2px;background:linear-gradient(90deg,rgba(0,0,0,.3) 0 6px,transparent 6px),linear-gradient(160deg,#a8362b,#5e1712);color:#f6e6c8;box-shadow:4px 7px 14px rgba(60,30,10,.35)}
 body[data-theme=livros] .winner .wcov{border-radius:3px}
-body[data-theme=livros] .winner::after{content:"ESCOLHIDO";position:absolute;top:22px;right:-6px;padding:4px 12px;font:16px/1 'Special Elite',ui-monospace,monospace;letter-spacing:.12em;color:var(--accent);border:2.5px solid var(--accent);border-radius:4px;transform:rotate(12deg);opacity:.82;mix-blend-mode:multiply}
+body[data-theme=livros] .winner::after{content:"ESCOLHIDO";position:absolute;top:16px;right:16px;padding:4px 10px;font:14px/1 'Special Elite',ui-monospace,monospace;letter-spacing:.12em;color:var(--accent);border:2px solid var(--accent);border-radius:4px;opacity:.85}
 body[data-theme=livros] .winner .kick{font-family:'Special Elite',ui-monospace,monospace;font-weight:400;color:var(--muted)}
 
 /* filmes e séries: grade de pôsteres */
@@ -224,18 +220,16 @@ body[data-layout=pixel] .cand.voted{border-color:var(--accent);box-shadow:5px 5p
 body[data-layout=pixel] .cand .x{position:absolute;top:6px;right:6px}
 
 /* comida: cardápio */
-body[data-layout=menu] .cands{gap:0;background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:8px 16px}
+body[data-layout=menu] .cands{gap:0;background:var(--card);border:0;border-top:8px solid var(--accent);border-radius:16px;padding:8px 16px;box-shadow:0 6px 0 rgba(140,70,0,.18)}
 body[data-layout=menu] .cand{border:0;border-radius:0;background:transparent;padding:16px 0;border-bottom:1.5px dotted var(--line)}
 body[data-layout=menu] .cand:last-child{border-bottom:0}
 body[data-layout=menu] .cand .art{order:2;width:10px;height:10px}
-body[data-layout=menu] .cand .t{font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:20px;font-weight:600}
-body[data-layout=menu] .cand.voted{box-shadow:none;background:var(--surface);border-radius:12px;padding-inline:10px}
+body[data-layout=menu] .cand .t{font-family:'Lilita One','Arial Black',sans-serif;font-size:21px;font-weight:400;letter-spacing:.01em}
+body[data-layout=menu] .cand.voted{box-shadow:inset 0 0 0 2.5px var(--accent);background:#fff4d1;border-radius:12px;padding-inline:10px}
 
 /* viagem: cartões-postais */
 body[data-layout=postcard] .cands{gap:14px}
 body[data-layout=postcard] .cand{border:0;border-radius:6px;padding:18px 16px;background:var(--card);box-shadow:0 3px 10px rgba(18,52,59,.12);outline:1.5px dashed var(--line);outline-offset:-8px}
-body[data-layout=postcard] .cand:nth-child(odd){transform:rotate(-.6deg)}
-body[data-layout=postcard] .cand:nth-child(even){transform:rotate(.6deg)}
 body[data-layout=postcard] .cand .art{width:44px;height:52px;border-radius:3px;background:hsl(var(--h) 55% 55%);outline:3px dotted var(--card);outline-offset:-4px;order:3}
 body[data-layout=postcard] .cand .t{font-family:'DM Serif Display',Georgia,serif;font-size:22px;font-weight:400}
 body[data-layout=postcard] .cand.voted{box-shadow:0 0 0 3px var(--accent)}
@@ -429,6 +423,12 @@ label.check .hint{display:block}
 .pr .pbar i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .4s ease}
 .pr .pnote{grid-column:1/-1;font-size:13px;color:var(--muted)}
 
+body[data-theme=comida] .top h1,body[data-theme=comida] .banner h2,body[data-theme=comida] .hero h1{color:var(--accent)}
+body[data-theme=comida] .box{background:var(--card);box-shadow:0 5px 0 rgba(140,70,0,.16)}
+body[data-theme=comida] .btn:not(.ghost):not(.soft){box-shadow:0 4px 0 #8f1700}
+body[data-theme=comida] .pill{background:#fff;color:var(--ink)}
+.rrow[data-theme=comida] .ri{background:var(--bg);color:var(--accent)}
+body[data-theme=comida] .cand:not(.has-cover) .art{background:var(--accent)}
 </style>
 </head>
 <body data-theme="geral" data-layout="list">
@@ -437,6 +437,6 @@ label.check .hint{display:block}
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=15"></script>
 </body>
 </html>
