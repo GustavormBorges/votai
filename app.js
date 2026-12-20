@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=23';
+import * as CFG from './config.js?v=24';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -192,7 +192,7 @@ function renderHome(msg) {
   const showcase = Object.entries(THEMES).map(([k, t]) => `
     <button type="button" class="sc" data-theme="${k}" data-act="show-theme" data-v="${k}" aria-pressed="${homeTab === 'create' && k === homeTheme}">${ico(k, 26)}<span>${esc(t.label)}</span></button>`).join('');
   app.innerHTML = `
-  <div class="home-grid"><div class="home-intro">
+  <div class="home-grid" data-tab="${homeTab}"><div class="home-intro">
   <div class="hero">
     <button type="button" class="logo" data-act="top" aria-label="Voltar ao topo">${logoSvg()} <span style="font-size:22px">Votaí</span></button>
     <h1>Decide junto, vota em segredo.</h1>
@@ -223,10 +223,11 @@ function renderHome(msg) {
     <button class="btn block">Criar sala</button>
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
   </form>`}
-  ${recent.length ? `<div class="stack recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
+  </div>
+  ${recent.length ? `<div class="stack recent home-recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
     ${recent.map(r => { const th = THEMES[r.theme] ? r.theme : 'geral'; return `<div class="rrow" data-theme="${th}"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span class="ri">${ico(th, 20)}</span><span class="rn">${esc(r.name)}</span><span class="rc">${esc(r.code)}</span></a>
       <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}</div>` : ''}
-  </div><footer class="home-foot"><b>Votaí</b>Decide junto, vota em segredo.<br>Sem conta, sem anúncios. Feito pra grupos de amigos.</footer></div>`;
+  <footer class="home-foot"><b>Votaí</b>Decide junto, vota em segredo.<br>Sem conta, sem anúncios. Feito pra grupos de amigos.</footer></div>`;
   refreshInstall();
 }
 
@@ -2001,9 +2002,9 @@ async function guarded(btn, fn) {
 app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
-  if (act === 'tab') { homeTab = el.dataset.v; renderHome(); return; }
+  if (act === 'tab') { homeTab = el.dataset.v; renderHome(); $('.tabs [aria-selected=true]')?.focus({ preventScroll: true }); return; }
   if (act === 'top') { window.scrollTo({ top: 0 }); return; }
-  if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); return; }
+  if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); $('.sc[aria-pressed=true]')?.focus({ preventScroll: true }); return; }
   if (act === 'home') { e.preventDefault(); go(''); return; }
   if (act === 'recent') { e.preventDefault(); go(el.dataset.code); return; }
   if (act === 'recent-trash') { e.preventDefault(); guarded(el, () => recentTrash(el.dataset.code)); return; }
