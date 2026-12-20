@@ -13,7 +13,7 @@ rules_version = '2';
 //  - disq/{id}   indicação desclassificada pelo host (pra avisar quem indicou)
 //  - shelf/{id}  estante do clube: vencedores das sessões anteriores
 //  - rates/{id}  nota (1 a 5 estrelas) + comentário de cada pessoa sobre um item da estante
-//  - prog/{k}    progresso de cada pessoa no escolhido da sessão (ex.: 60%, "cap. 12")
+//  - prog/{k}    progresso de cada pessoa no escolhido da sessão (ex.: página 87 de 320 = 27%)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -152,7 +152,8 @@ service cloud.firestore {
       match /items/{id} {
         function validItem() {
           let d = request.resource.data;
-          return d.keys().hasOnly(['title', 'note', 'at', 'cover', 'desc'])
+          return d.keys().hasOnly(['title', 'note', 'at', 'cover', 'desc', 'pages'])
+            && d.get('pages', 0) is int && d.get('pages', 0) >= 0 && d.get('pages', 0) <= 20000
             && str(d.title, 1, 120)
             && str(d.note, 0, 120)
             && coverOk(d.get('cover', ''))
@@ -166,7 +167,7 @@ service cloud.firestore {
         allow update: if isMember()
           && room().status == 'lobby'
           && validItem()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note', 'cover', 'desc'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'note', 'cover', 'desc', 'pages'])
           && get(secretPath(myK())).data.item == id;
         // o host pode remover uma indicação (moderação) ou limpar tudo numa sessão nova
         allow delete: if hostCleanup()
@@ -227,7 +228,8 @@ service cloud.firestore {
         allow read: if true;
         allow create: if owns(room().hostK)
           && getAfter(roomPath()).data.status == 'done'
-          && request.resource.data.keys().hasOnly(['title', 'note', 'cover', 'desc', 'method', 'at'])
+          && request.resource.data.keys().hasOnly(['title', 'note', 'cover', 'desc', 'method', 'at', 'pages'])
+          && request.resource.data.get('pages', 0) is int && request.resource.data.get('pages', 0) >= 0 && request.resource.data.get('pages', 0) <= 20000
           && str(request.resource.data.title, 1, 120)
           && str(request.resource.data.note, 0, 120)
           && coverOk(request.resource.data.cover)
@@ -256,16 +258,25 @@ service cloud.firestore {
         allow delete: if hostCleanup() || owns(resource.data.k) || owns(room().hostK);
       }
 
-      // progresso de cada pessoa no escolhido da sessão
+      // progresso de cada pessoa no escolhido da sessão: "página 87 de 320" (ou capítulo, episódio, fase, %)
+      // a porcentagem é calculada a partir disso, e as regras conferem a conta
+      function progOk(d) {
+        return !('unit' in d) || (d.unit in ['pag', 'cap', 'ep', 'fase', 'pct']
+          && d.cur is int && d.tot is int
+          && d.tot >= 1 && d.tot <= 100000 && d.cur >= 0 && d.cur <= d.tot
+          && (d.unit != 'pct' || d.tot == 100)
+          && d.pct == math.floor(d.cur * 100 / d.tot));
+      }
       match /prog/{k} {
         allow read: if true;
         allow create, update: if owns(k)
-          && request.resource.data.keys().hasOnly(['sid', 'pct', 'note', 'at'])
+          && request.resource.data.keys().hasOnly(['sid', 'pct', 'note', 'unit', 'cur', 'tot', 'at'])
           && request.resource.data.sid is string
           && exists(shelfPath(request.resource.data.sid))
           && request.resource.data.pct is int
           && request.resource.data.pct >= 0 && request.resource.data.pct <= 100
-          && str(request.resource.data.note, 0, 40)
+          && str(request.resource.data.get('note', ''), 0, 40)
+          && progOk(request.resource.data)
           && request.resource.data.at == request.time;
         allow delete: if hostCleanup() || owns(k);
       }
