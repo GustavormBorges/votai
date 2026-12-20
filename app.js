@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=20';
+import * as CFG from './config.js?v=21';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -1857,6 +1857,7 @@ function loadQR() {
   if (!qrLib) qrLib = new Promise((res, rej) => {
     const sc = document.createElement('script');
     sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    sc.integrity = 'sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1'; sc.crossOrigin = 'anonymous';
     sc.onload = () => res(window.qrcode); sc.onerror = () => { qrLib = null; rej(new Error('qr')); };
     document.head.appendChild(sc);
   });

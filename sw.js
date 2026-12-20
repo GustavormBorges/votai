@@ -2,7 +2,7 @@
 //  - mostra as notificações (inclusive as que chegam com o app fechado, via push)
 //  - traz o app de volta quando a pessoa toca na notificação
 //  - deixa o app instalável e mostra a última página salva se a internet cair
-const VERSION = 'v20';
+const VERSION = 'v21';
 const CACHE = 'votai-' + VERSION;
 
 self.addEventListener('install', e => {
