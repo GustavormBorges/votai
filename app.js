@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=11';
+import * as CFG from './config.js?v=12';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -76,7 +76,7 @@ const ico = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" 
 
 // seen: [botão, "fulano já ___", "fulanos já ___"]
 const THEMES = {
-  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#173a2e', seen: ['Já li', 'já leu', 'já leram'] },
+  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#2a1d14', seen: ['Já li', 'já leu', 'já leram'] },
   filmes:  { label: 'Filmes',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c', seen: ['Já vi', 'já viu', 'já viram'] },
   series:  { label: 'Séries',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324', seen: ['Já vi', 'já viu', 'já viram'] },
   jogos:   { label: 'Jogos',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a', seen: ['Já joguei', 'já jogou', 'já jogaram'] },
@@ -209,8 +209,8 @@ function renderHome(msg) {
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
   </form>`}
   ${recent.length ? `<div class="stack recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
-    ${recent.map(r => `<div class="rrow"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span>${esc(r.name)}</span><span class="muted">${esc(r.code)}</span></a>
-      <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`).join('')}</div>` : ''}
+    ${recent.map(r => { const th = THEMES[r.theme] ? r.theme : 'geral'; return `<div class="rrow" data-theme="${th}"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span class="ri">${ico(th, 20)}</span><span class="rn">${esc(r.name)}</span><span class="rc">${esc(r.code)}</span></a>
+      <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}</div>` : ''}
   `;
   refreshInstall();
 }
@@ -248,7 +248,7 @@ function headerHTML(withMe) {
       <div class="kicker">${ico(R.theme)}<span>${esc(t.label)}</span></div>
       <h1>${esc(R.name)}</h1>
       <div class="meta">
-        <button class="pill" data-act="share" style="border:0;cursor:pointer;min-height:36px">${ico('share', 16)} Código <b style="letter-spacing:.12em">${esc(S.code)}</b></button>
+        <button class="pill" data-act="share">${ico('share', 16)} Código <b style="letter-spacing:.12em">${esc(S.code)}</b></button>
         ${me ? `<span class="pill">${R.hostK === S.myK ? ico('crown', 14) + ' host · ' : ''}${esc(me.nick)}</span>` : ''}
       </div>
     </div>
@@ -495,7 +495,8 @@ function candHTML(id, it, i, opts = {}) {
     ${opts.rank ? `<span class="rk">${opts.rank}º</span>` : ''}
     ${opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : ''}
     ${opts.rm ? `<button class="x" data-act="rm" data-id="${esc(id)}" aria-label="Remover indicação">${ico('x', 18)}</button>` : ''}`;
-  const style = `--h:${h};--w:${w};--j:${j}`;
+  const cov = cleanCover(it.cover);
+  const style = `--h:${h};--w:${w};--j:${j}` + (cov ? `;--cov:url('${esc(cov)}')` : '');
   if (opts.button) {
     return `<div class="${cls}" style="${style}" role="button" tabindex="${opts.disabled ? -1 : 0}" data-act="vote" data-id="${esc(id)}" aria-disabled="${!!opts.disabled}" aria-pressed="${!!opts.voted}">${inner}</div>`;
   }
@@ -1166,7 +1167,7 @@ function hostView() {
   const notVoted = R.status === 'voting' ? eligibleKeys().filter(k => S.voted.get(k) !== R.round).length : 0;
   const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals, R.mode, R.deadline?.toMillis?.(), notVoted > 0, !!PUSH];
   setTimeout(() => { const n = document.getElementById('poke-n'); if (n) n.textContent = notVoted; }, 0);
-  put('host', sig, () => dangerHTML() + hostMainHTML());
+  put('host', sig, () => hostMainHTML());
   function hostMainHTML() {
     const lbl = `<div class="lbl">${ico('crown', 14)} Controles do host</div>`;
     if (R.status === 'lobby') {
@@ -1203,11 +1204,6 @@ function hostView() {
     }
     return '';
   }
-}
-function dangerHTML() {
-  return `<details class="cfg box danger-zone" data-k="danger"><summary>⚠️ Zona de perigo</summary>
-    <p class="small muted" style="margin:6px 0 10px">Apagar a sala tira todo mundo dela e apaga indicações, votos, estante, apelidos e PINs. Não dá pra desfazer.</p>
-    <button class="btn danger block" data-act="delete-room">🗑️ Apagar sala</button></details>`;
 }
 
 /* ================= ações ================= */
@@ -1388,15 +1384,6 @@ async function purgeRoom(code, R) {
   await b.commit();
   removeRecent(code);
 }
-async function deleteRoom() {
-  const R = S.room, code = S.code;
-  if (!await confirmDelete(R.name, code)) return;
-  await purgeRoom(code, R);
-  stopRoom();
-  history.replaceState({}, '', linkFor(''));
-  renderHome();
-  toast('Sala apagada.');
-}
 // sair da sala: apaga os meus dados. Antes da votação, minha indicação sai junto.
 // O host só sai passando o cargo (newHostK) no mesmo envio.
 async function leaveRoom(code, k, R, newHostK = null) {
@@ -1517,7 +1504,6 @@ app.addEventListener('click', e => {
   if (act === 'ics') { downloadICS(); return; }
   if (act === 'meet-edit') { S.meetEdit = true; update(); return; }
   if (act === 'meet-cancel') { S.meetEdit = false; update(); return; }
-  if (act === 'delete-room') { guarded(el, deleteRoom); return; }
   if (act === 'shelf-rm') {
     guarded(null, async () => {
       const x = S.shelf.get(el.dataset.id);
