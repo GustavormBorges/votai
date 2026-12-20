@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=21';
+import * as CFG from './config.js?v=22';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -189,13 +189,18 @@ function renderHome(msg) {
   const themeOpts = Object.entries(THEMES).map(([k, t]) => `
     <input type="radio" name="theme" id="th-${k}" value="${k}" ${k === homeTheme ? 'checked' : ''}>
     <label for="th-${k}">${ico(k, 22)}<span>${esc(t.label)}</span></label>`).join('');
+  const showcase = Object.entries(THEMES).map(([k, t]) => `
+    <button type="button" class="sc" data-theme="${k}" data-act="show-theme" data-v="${k}" aria-pressed="${homeTab === 'create' && k === homeTheme}">${ico(k, 26)}<span>${esc(t.label)}</span></button>`).join('');
   app.innerHTML = `
+  <div class="home-grid"><div class="home-intro">
   <div class="hero">
     <div class="logo">${logoSvg()} <span style="font-size:22px">Votaí</span></div>
     <h1>Decide junto, vota em segredo.</h1>
     <p class="lead">Crie uma sala, cada pessoa indica uma opção e todo mundo vota. Ninguém vê quem indicou nem quem votou em quê.</p>
     <div id="install"></div>
   </div>
+  <div class="showcase" aria-label="Temas de sala">${showcase}</div>
+  </div><div class="home-main">
   ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected="${homeTab === 'join'}" data-act="tab" data-v="join">Entrar numa sala</button>
@@ -221,7 +226,7 @@ function renderHome(msg) {
   ${recent.length ? `<div class="stack recent" style="margin-top:18px"><b>Salas recentes neste aparelho</b>
     ${recent.map(r => { const th = THEMES[r.theme] ? r.theme : 'geral'; return `<div class="rrow" data-theme="${th}"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span class="ri">${ico(th, 20)}</span><span class="rn">${esc(r.name)}</span><span class="rc">${esc(r.code)}</span></a>
       <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}</div>` : ''}
-  `;
+  </div></div>`;
   refreshInstall();
 }
 
@@ -242,11 +247,12 @@ async function enterRoom(code) {
     else renderJoin();
   } catch (e) { if (my === S.nav) renderHome(errMsg(e)); }
 }
-async function myMembership() {
-  const u = await getDoc(rref('uids', S.uid));
+async function myMembership(code = S.code) {
+  if (!code || !S.uid) return null;
+  const u = await getDoc(roomRef(code, 'uids', S.uid));
   if (!u.exists()) return null;
   const k = u.data().k;
-  const n = await getDoc(rref('nicks', k));
+  const n = await getDoc(roomRef(code, 'nicks', k));
   return n.exists() && n.data().uid === S.uid ? k : null;
 }
 
@@ -1930,12 +1936,7 @@ async function recentTrash(code) {
   const rs = await getDoc(roomRef(code));
   if (!rs.exists()) { removeRecent(code); renderHome(); toast('Essa sala não existe mais. Tirei da lista.'); return; }
   const R = rs.data();
-  let k = null;
-  const u = await getDoc(roomRef(code, 'uids', S.uid));
-  if (u.exists()) {
-    const n = await getDoc(roomRef(code, 'nicks', u.data().k));
-    if (n.exists() && n.data().uid === S.uid) k = u.data().k;
-  }
+  const k = await myMembership(code);
   if (!k) {
     if (await ask('Tirar da lista?', `Você não está mais na sala "${R.name}" neste aparelho. Ela só sai da sua lista.`, 'Tirar da lista')) { removeRecent(code); renderHome(); }
     return;
@@ -2001,6 +2002,7 @@ app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
   if (act === 'tab') { homeTab = el.dataset.v; renderHome(); return; }
+  if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); return; }
   if (act === 'home') { e.preventDefault(); go(''); return; }
   if (act === 'recent') { e.preventDefault(); go(el.dataset.code); return; }
   if (act === 'recent-trash') { e.preventDefault(); guarded(el, () => recentTrash(el.dataset.code)); return; }
