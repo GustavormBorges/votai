@@ -205,15 +205,17 @@ async function cron(env) {
   const fs = firestore(cfg);
   const now = Date.now();
   const out = { closed: 0, reminded: 0, meet: 0 };
+  // login do próprio Worker: as regras vão passar a pedir login pra listar salas (se falhar, segue sem e avisa no log)
+  const token = await anonToken(env, cfg).catch(e => { console.log('cron: login anônimo falhou:', e && e.message); return null; });
   // 1) votações abertas com prazo
-  const voting = await fs.query('rooms', 'status', 'voting');
+  const voting = await fs.query('rooms', 'status', 'voting', token);
   for (const d of voting) {
     const R = d.data, room = d.id;
     const dl = R.deadline ? Date.parse(R.deadline) : NaN;
     if (isNaN(dl)) continue;
     const link = `${cfg.SITE}?sala=${room}`;
     if (now > dl + 5000) {
-      const token = await anonToken(env, cfg);
+      if (!token) { console.log('cron: sem login, não fechei a sala', room); continue; }
       const ok = await fs.patch(`rooms/${room}`, { status: { stringValue: 'tally' } }, ['status'], token);
       if (ok) {
         out.closed++;
@@ -234,7 +236,7 @@ async function cron(env) {
     }
   }
   // 2) encontros nas próximas 24h (lembrete na véspera)
-  const soon = await fs.queryRange('rooms', 'meet.at', new Date(now).toISOString(), new Date(now + 24 * 3600e3).toISOString());
+  const soon = await fs.queryRange('rooms', 'meet.at', new Date(now).toISOString(), new Date(now + 24 * 3600e3).toISOString(), token);
   for (const d of soon) {
     const R = d.data, room = d.id;
     if (R.status !== 'done') continue;
@@ -321,9 +323,9 @@ function firestore(cfg) {
       }
       return out;
     },
-    async query(collection, field, value) {
+    async query(collection, field, value, token) {
       const res = await fetch(`${base}:runQuery?key=${encodeURIComponent(cfg.API_KEY)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } }, limit: 300 } }),
       });
       if (!res.ok) throw httpErr(502, `firestore query ${res.status}`);
@@ -331,10 +333,10 @@ function firestore(cfg) {
       return rows.filter(r => r.document).map(r => ({ id: r.document.name.split('/').pop(), data: decodeFields(r.document.fields || {}) }));
     },
     // salas com campo de data (timestamp) entre dois instantes ISO; campo único, sem índice composto
-    async queryRange(collection, field, fromISO, toISO) {
+    async queryRange(collection, field, fromISO, toISO, token) {
       const f = (op, iso) => ({ fieldFilter: { field: { fieldPath: field }, op, value: { timestampValue: iso } } });
       const res = await fetch(`${base}:runQuery?key=${encodeURIComponent(cfg.API_KEY)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { compositeFilter: { op: 'AND', filters: [f('GREATER_THAN_OR_EQUAL', fromISO), f('LESS_THAN_OR_EQUAL', toISO)] } }, limit: 300 } }),
       });
       if (!res.ok) throw httpErr(502, `firestore query ${res.status}`);
