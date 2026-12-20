@@ -207,6 +207,7 @@ async function cron(env) {
   const out = { closed: 0, reminded: 0, meet: 0 };
   // login do próprio Worker: as regras vão passar a pedir login pra listar salas (se falhar, segue sem e avisa no log)
   const token = await anonToken(env, cfg).catch(e => { console.log('cron: login anônimo falhou:', e && e.message); return null; });
+  if (token) console.log('cron uid:', tokenUid(token)); // só o UID do Worker, pra usar nas regras do Firestore
   // 1) votações abertas com prazo
   const voting = await fs.query('rooms', 'status', 'voting', token);
   for (const d of voting) {
