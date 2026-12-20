@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=15';
+import * as CFG from './config.js?v=16';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -159,6 +159,15 @@ function route() {
   if (c) enterRoom(c); else renderHome();
 }
 
+const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// vibraçãozinha no celular (onde o navegador deixa)
+const buzz = p => { try { if (!reduceMotion()) navigator.vibrate?.(p); } catch {} };
+// esqueleto enquanto a sala carrega
+function renderSkeleton() {
+  const card = '<div class="sk-card"><div class="sk sk-art"></div><div style="flex:1"><div class="sk sk-line"></div><div class="sk sk-line w50"></div></div></div>';
+  app.innerHTML = `<div class="skel" aria-busy="true" aria-label="Carregando a sala"><div class="sk sk-kick"></div><div class="sk sk-h1"></div>
+    <div class="sk-row"><div class="sk sk-pill"></div><div class="sk sk-pill w60"></div></div><div class="sk sk-line"></div><div class="sk sk-line w70"></div>${card.repeat(3)}</div>`;
+}
 function renderLoading(msg) { app.innerHTML = `<div class="boot"><div><div class="spin"></div>${esc(msg)}</div></div>`; }
 
 /* ================= tela de configuração (sem Firebase) ================= */
@@ -174,7 +183,7 @@ const logoSvg = () => `<svg width="34" height="34" viewBox="0 0 64 64" aria-hidd
 let homeTab = 'join', homeTheme = 'livros';
 function renderHome(msg) {
   stopRoom(); S.code = null; S.room = null; S.nav++;
-  document.querySelector('.rev-ov')?.remove();
+  document.querySelectorAll('.rev-ov,.opener,.party').forEach(x => x.remove());
   applyTheme(homeTab === 'create' ? homeTheme : 'geral');
   const recent = getRecent();
   const themeOpts = Object.entries(THEMES).map(([k, t]) => `
@@ -250,7 +259,7 @@ function headerHTML(withMe) {
       <h1>${esc(R.name)}</h1>
       <div class="meta">
         <button class="pill" data-act="share">${ico('share', 16)} Código <b style="letter-spacing:.12em">${esc(S.code)}</b></button>
-        ${me ? `<span class="pill">${R.hostK === S.myK ? ico('crown', 14) + ' host · ' : ''}${esc(me.nick)}</span>` : ''}
+        ${me ? `<button class="pill me-pill" data-act="avatar" aria-label="Trocar seu avatar">${avatarHTML(S.myK, 22)}${R.hostK === S.myK ? ico('crown', 14) + ' host · ' : ''}${esc(me.nick)}</button>` : ''}
       </div>
     </div>
     <a class="home-link" href="${esc(linkFor(''))}" data-act="home" aria-label="Início">${ico('home')}</a>
@@ -408,7 +417,8 @@ function openRoom() {
   document.querySelector('.rev-ov')?.remove();
   S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false, shelf: false, rates: false, prog: false };
   S.mounted = false;
-  renderLoading('Conectando…');
+  S.lastStatus = null;
+  renderSkeleton();
   S.slowT = setTimeout(() => { if (!S.mounted && my === S.nav) toast('A conexão está lenta… aguarde mais um pouco.'); }, 10000);
   // soft: se essa parte falhar (ex.: regras antigas), a sala abre mesmo assim, só sem esse recurso
   const listen = (ref, key, fn, soft = false) => {
@@ -471,6 +481,38 @@ const vetoOn = () => !!S.room?.veto && !S.room.elig && (curRound()?.kind || 'ger
 const blurFor = () => S.room?.status === 'lobby' && (S.room.blur === 'all' || (S.room.blur === 'nohost' && !isHost()));
 const vmodeNow = () => S.room?.vmode || 'single';
 const nickOf = k => S.nicks.get(k)?.nick || k;
+/* ---------- avatar: emoji escolhido ou iniciais coloridas ---------- */
+const AVATAR_EMOJIS = ['😀', '😎', '🤓', '🥳', '😴', '🤠', '🥸', '😈', '👻', '🤖', '👽', '💀', '🐱', '🐶', '🦊', '🐼', '🐸', '🐵', '🦁', '🐯', '🐨', '🐧', '🦉', '🦄', '🐙', '🦖', '🐢', '🌵', '🌻', '🍕', '🍔', '🍩', '☕', '🎮', '🎧', '🎸', '📚', '🎬', '⚽', '🚀', '🌈', '🔥', '⭐', '👑'];
+const initials = nick => { const w = String(nick || '?').trim().split(/\s+/).filter(Boolean); return (((w[0] || '?')[0]) + ((w[1] || '')[0] || '')).toUpperCase(); };
+function avatarHTML(k, size = 26) {
+  const n = S.nicks.get(k), em = n?.emoji;
+  return `<span class="av${em ? ' em' : ''}" style="--s:${size}px;--avh:${hue(k)}" aria-hidden="true">${esc(em || initials(n?.nick || k))}</span>`;
+}
+// quem indicou (depois de revelar): avatar + nome; quem saiu da sala aparece como "alguém que saiu"
+const whoName = k => (k && S.nicks.has(k)) ? nickOf(k) : 'alguém que saiu';
+const whoHTML = k => `${k && S.nicks.has(k) ? avatarHTML(k, 20) + ' ' : ''}<b>${esc(whoName(k))}</b>`;
+// nome com avatar, pra listas (minerva, notas…)
+const personHTML = (k, size = 22) => `<span class="person">${avatarHTML(k, size)}${esc(nickOf(k))}</span>`;
+const avSig = () => [...S.nicks.entries()].map(([k, n]) => k + (n.emoji || ''));
+function pickAvatar() {
+  const me = S.nicks.get(S.myK); if (!me) return;
+  const el = $('#modal');
+  el.innerHTML = `<div class="m"><h3>Seu avatar</h3><p class="muted small" style="margin:0">Escolha um emoji ou use suas iniciais. Todo mundo da sala vê.</p>
+    <div class="av-grid">${AVATAR_EMOJIS.map(e => `<button type="button" class="av-pick ${me.emoji === e ? 'on' : ''}" data-em="${e}" aria-label="Avatar ${e}" aria-pressed="${me.emoji === e}">${e}</button>`).join('')}</div>
+    <div class="row"><button type="button" class="btn ghost" data-em="" style="flex:1"><span class="av" style="--s:24px;--avh:${hue(S.myK)}" aria-hidden="true">${esc(initials(me.nick))}</span> Usar iniciais</button>
+    <button type="button" class="btn soft" data-x="close">Cancelar</button></div></div>`;
+  el.classList.add('on');
+  const close = () => { el.classList.remove('on'); el.innerHTML = ''; el.onclick = null; };
+  el.onclick = e => {
+    const b = e.target.closest('[data-em]');
+    if (b) {
+      const em = b.dataset.em; close();
+      updateDoc(rref('nicks', S.myK), { emoji: em }).then(() => { buzz(15); toast(em ? 'Avatar trocado!' : 'Voltou pras iniciais.'); }).catch(err => toast(errMsg(err)));
+      return;
+    }
+    if (e.target.closest('[data-x=close]') || e.target === el) close();
+  };
+}
 const titleOf = id => S.items.get(id)?.title || '(removido)';
 const curRound = () => (S.room?.rounds || [])[S.room.rounds.length - 1] || null;
 function eligibleKeys() {
@@ -498,11 +540,29 @@ function update() {
     stopRoom();
     return renderJoin('Seu apelido foi usado para entrar em outro aparelho. Digite apelido e PIN de novo para voltar aqui.');
   }
+  const changed = S.mounted && S.lastStatus && S.lastStatus !== R.status;
+  S.lastStatus = R.status;
+  if (changed && document.startViewTransition && !reduceMotion() && !S.vt) {
+    try {
+      const vt = document.startViewTransition(() => renderRoom(S.room, S.nicks.get(S.myK)));
+      S.vt = vt;
+      // se outra troca de tela interromper esta, o navegador só pula a animação
+      [vt.ready, vt.updateCallbackDone, vt.finished].forEach(pr => pr?.catch?.(() => {}));
+      vt.finished?.finally?.(() => { if (S.vt === vt) S.vt = null; });
+    } catch { S.vt = null; renderRoom(R, me); }
+  } else renderRoom(R, me);
+  // o celular do host faz a apuração
+  if (R.status === 'tally' && isHost()) runTally();
+}
+function renderRoom(R, me) {
+  if (!R || !me || !S.code || R.status === 'deleting') return;
+  // a janela da revelação é do fim da sessão: se a sessão mudou, ela sai da frente
+  if (R.status !== 'done' && document.querySelector('.rev-ov')) { document.querySelector('.rev-ov').remove(); S.revealPlaying = false; }
   if (!S.mounted) mountShell();
   applyTheme(R.theme);
   addRecent(S.code, R.name, R.theme);
 
-  put('hdr', [R.name, R.theme, me.nick, isHost()], () => headerHTML(true));
+  put('hdr', [R.name, R.theme, me.nick, me.emoji || '', isHost()], () => headerHTML(true));
   if (R.status === 'lobby') lobbyView();
   else if (R.status === 'voting') votingView();
   else if (R.status === 'tally') tallyView();
@@ -518,9 +578,6 @@ function update() {
   checkNotices();
   ensurePush();
   revealCheck();
-
-  // o celular do host faz a apuração
-  if (R.status === 'tally' && isHost()) runTally();
 }
 
 /* ---------- candidatos ---------- */
@@ -852,7 +909,7 @@ function openShelfItem(id) {
       ${x.by ? `<p class="small" style="margin:4px 0 0">🎭 indicad${t.o} por <b>${esc(x.by)}</b></p>` : ''}</div></div>
     ${x.desc ? `<div class="syn-box">${esc(x.desc)}</div>` : '<p class="small">Sem sinopse.</p>'}
     <div class="rates"><h4>⭐ Notas${st.n ? ` · média ${fmtAvg(st.avg)} (${st.n})` : ''}</h4>
-      ${rates.length ? rates.map(r => `<div class="rt"><div><b>${esc(S.nicks.has(r.k) ? nickOf(r.k) : r.k)}</b> <span class="stars" aria-label="${r.stars} de 5">${starsTxt(r.stars)}</span></div>${r.text ? `<p>${esc(r.text)}</p>` : ''}</div>`).join('') : '<p class="small" style="margin:0">Ninguém deu nota ainda. Seja o primeiro!</p>'}
+      ${rates.length ? rates.map(r => `<div class="rt"><div class="rt-h">${S.nicks.has(r.k) ? avatarHTML(r.k, 22) : ''}<b>${esc(S.nicks.has(r.k) ? nickOf(r.k) : r.k)}</b> <span class="stars" aria-label="${r.stars} de 5">${starsTxt(r.stars)}</span></div>${r.text ? `<p>${esc(r.text)}</p>` : ''}</div>`).join('') : '<p class="small" style="margin:0">Ninguém deu nota ainda. Seja o primeiro!</p>'}
       <div class="rate-form" data-sid="${esc(id)}" data-stars="${my?.stars || 0}">
         <b class="small">${my ? 'Sua nota' : 'Dê sua nota'}</b>
         <div class="star-pick" role="group" aria-label="Sua nota de 1 a 5">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${n <= (my?.stars || 0) ? 'on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'estrela' : 'estrelas'}">★</button>`).join('')}</div>
@@ -1081,8 +1138,79 @@ async function doInstall() {
 }
 
 /* ---------- VOTAÇÃO ---------- */
+/* ---------- abertura temática quando a votação começa ---------- */
+const OPENERS = {
+  filmes: { cls: 'op-curtain', big: 'Votação aberta', small: 'Luz, câmera… votação!' },
+  series: { cls: 'op-tv', big: 'Votação aberta', small: 'Próximo episódio: a escolha' },
+  jogos: { cls: 'op-press', big: 'PRESS START', small: 'Votação aberta' },
+  livros: { cls: 'op-stamp', big: 'Votação aberta', small: 'Fichas na mesa' },
+  musicas: { cls: 'op-vinyl', big: 'Votação aberta', small: 'Solta o som' },
+  comida: { cls: 'op-tray', big: 'Hora de pedir!', small: 'Votação aberta' },
+  viagem: { cls: 'op-passport', big: 'Embarque autorizado', small: 'Votação aberta' },
+  geral: { cls: 'op-pop', big: 'Votação aberta', small: 'Hora de decidir' },
+};
+function playOpener(kind, th = S.room?.theme) {
+  if (reduceMotion()) return;
+  th = th || 'geral';
+  const o = OPENERS[th] || OPENERS.geral;
+  const big = kind === 'minerva' ? (th === 'jogos' ? 'BOSS FINAL' : 'Voto de minerva') : kind === 'desempate' ? (th === 'jogos' ? 'ROUND 2' : 'Desempate') : o.big;
+  document.querySelector('.opener')?.remove();
+  const ov = document.createElement('div');
+  ov.className = `opener ${o.cls}`; ov.setAttribute('role', 'status');
+  ov.innerHTML = `<div class="op-stage"><div class="op-art" aria-hidden="true">${th === 'comida' ? '<span>🍔</span><span>🍟</span><span>🥤</span>' : th === 'viagem' ? '<span>✈️</span>' : th === 'musicas' ? '<span class="disc"></span>' : ''}</div>
+    <div class="op-big">${esc(big)}</div>${kind === 'geral' && o.small ? `<div class="op-small">${esc(o.small)}</div>` : ''}</div>
+    ${th === 'filmes' ? '<i class="cur l" aria-hidden="true"></i><i class="cur r" aria-hidden="true"></i>' : ''}`;
+  document.body.appendChild(ov);
+  buzz(30);
+  const done = () => { ov.classList.add('out'); setTimeout(() => ov.remove(), 350); };
+  const tm = setTimeout(done, 1900);
+  ov.addEventListener('click', () => { clearTimeout(tm); done(); });
+}
+
+/* ---------- comemoração do vencedor, com a cara do tema ---------- */
+const PARTY = { filmes: ['🍿', '🎬', '⭐'], series: ['📺', '✨', '🍿'], jogos: 'px', livros: 'pg', musicas: ['🎧', '💿', '🎤', '🎸', '🥁'], comida: ['🍟', '🍔', '🥤', '🍕'], viagem: ['✈️', '🌍', '🧳', '🌴'], geral: 'cf' };
+function celebrate(th = S.room?.theme) {
+  buzz([40, 60, 40, 60, 120]);
+  if (reduceMotion()) return;
+  const kind = PARTY[th] || 'cf';
+  document.querySelector('.party')?.remove();
+  const box = document.createElement('div');
+  box.className = 'party'; box.setAttribute('aria-hidden', 'true');
+  let html = '';
+  for (let i = 0; i < 38; i++) {
+    const st = `--x:${(Math.random() * 100).toFixed(1)}vw;--d:${(Math.random() * 1.1).toFixed(2)}s;--t:${(2.3 + Math.random() * 1.7).toFixed(2)}s;--r:${Math.round(Math.random() * 720 - 360)}deg;--s:${(0.75 + Math.random() * 0.8).toFixed(2)};--dx:${Math.round(Math.random() * 90 - 45)}px`;
+    if (Array.isArray(kind)) html += `<i class="pe" style="${st}">${kind[i % kind.length]}</i>`;
+    else if (kind === 'px') html += `<i class="pp" style="${st};--c:${['#6be675', '#ffd23f', '#ff5d73', '#4cc9f0'][i % 4]}"></i>`;
+    else if (kind === 'pg') html += `<i class="pg" style="${st}"></i>`;
+    else html += `<i class="pc" style="${st};--c:hsl(${(i * 47) % 360} 85% 58%)"></i>`;
+  }
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 5000);
+}
+
+/* ---------- pódio: 1º, 2º e 3º ---------- */
+function podiumHTML() {
+  const R = S.room;
+  if (!R.winner) return '';
+  const first = (R.rounds || []).find(r => r.totals);
+  if (!first) return '';
+  const pts = first.unit === 'pts';
+  const ids = first.cands.slice().sort((a, b) => ((b === R.winner) - (a === R.winner)) || ((first.totals[b] ?? 0) - (first.totals[a] ?? 0)) || titleOf(a).localeCompare(titleOf(b)));
+  const top = ids.slice(0, 3);
+  if (top.length < 2) return '';
+  const order = top.length === 3 ? [top[1], top[0], top[2]] : [top[1], top[0]];
+  return `<div class="section-h"><h3>🏆 Pódio</h3></div><div class="podium">${order.map(id => {
+    const p = top.indexOf(id) + 1, it = S.items.get(id);
+    const cov = coverImg(it?.cover, 'pod-cov') || `<span class="pod-cov ph" style="--bk:${BOOK_COLORS[hue(id) % BOOK_COLORS.length]}">${esc((titleOf(id).trim()[0] || '?').toUpperCase())}</span>`;
+    return `<div class="pod p${p}"><div class="pod-top">${cov}<b class="pod-t">${esc(titleOf(id))}</b><small>${unitTxt(first.totals[id] ?? 0, pts)}</small></div>
+      <div class="pod-step"><span aria-hidden="true">${['🥇', '🥈', '🥉'][p - 1]}</span><b>${p}º</b></div></div>`;
+  }).join('')}</div>`;
+}
+
 function votingView() {
   const R = S.room, t = TH(), cr = curRound(), kind = cr?.kind || 'geral';
+  if (seenOnce(`open:${S.code}:${R.round}`)) playOpener(kind);
   const elig = eligibleKeys();
   const iCan = !R.elig || R.elig.includes(S.myK);
   const votedN = elig.filter(k => S.voted.get(k) === R.round).length;
@@ -1102,7 +1230,7 @@ function votingView() {
   const dl = R.deadline?.toMillis?.() || null;
   put('banner', ['voting', R.round, kind, votedN, total, iCan, mvs, R.elig, [...S.nicks.keys()].length, vm, dl, mv, vOn], () => `
     <h2>${title}</h2><p>${esc(desc + vetoTxt)}</p>
-    ${kind === 'minerva' ? `<div class="chips">${R.elig.map(k => `<span>${esc(nickOf(k))}</span>`).join('')}</div>` : ''}
+    ${kind === 'minerva' ? `<div class="chips">${R.elig.map(k => `<span>${personHTML(k, 20)}</span>`).join('')}</div>` : ''}
     ${dl ? `<p class="deadline">⏰ <span id="countdown" data-dl="${dl}">${esc(countdownText(dl))}</span></p>` : ''}
     <div class="progress" aria-hidden="true"><i style="width:${pct}%"></i></div>
     <p class="small"><b>${votedN} de ${total}</b> já ${votedN === 1 ? 'votou' : 'votaram'}${iCan ? (mineTxt ? ` · seu voto: <b>${esc(mineTxt)}</b>` : ' · falta você!') : ' · você não vota nesta rodada'}</p>`);
@@ -1199,11 +1327,11 @@ function resultsHTML(rd, by = null) {
     const nv = rd.vetoes?.[id] || 0;
     const sub = isMin ? `${rd.base?.[id] || 0} da votação anterior + ${rd.counts[id]} de minerva`
       : nv ? `${unitTxt(rd.counts[id] + (rd.base?.[id] || 0), pts)} − ${plural(nv, 'veto', 'vetos')}` : '';
-    const who = by && by.has(id) ? by.get(id) : '';
+    const who = by && by.has(id) ? whoHTML(by.get(id)) : '';
     return `<div class="r ${win ? 'win' : ''} ${tie ? 'tie' : ''}"><div class="hd">${coverImg(S.items.get(id)?.cover, 'rcov')}<span class="t">${esc(titleOf(id))}</span>
       <span class="c">${unitTxt(v, pts)}</span></div>
       <div class="bar"><i style="width:${Math.round(Math.max(0, v) / max * 100)}%"></i></div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}
-      ${who ? `<div class="sub by">indicad${o} por <b>${esc(who)}</b></div>` : ''}</div>`;
+      ${who ? `<div class="sub by">indicad${o} por ${who}</div>` : ''}</div>`;
   }).join('')}</div>`;
 }
 
@@ -1268,7 +1396,7 @@ function winnerCard(id, method, by = '') {
   return `<div class="winner">${cov ? coverImg(cov, 'wcov') : `<div class="art-big">${ico(S.room.theme, 44)}</div>`}
     <div class="kick" style="margin-top:12px">${esc(how)}</div>
     <div class="w">${esc(titleOf(id))}</div>${it?.note ? `<div class="muted">${esc(it.note)}</div>` : ''}
-    ${by ? `<div class="byline">🎭 Indicad${t.o} por <b>${esc(by)}</b></div>` : ''}
+    ${by ? `<div class="byline">🎭 Indicad${t.o} por ${by}</div>` : ''}
     ${it?.desc ? `<details class="syn" data-k="wsyn" style="text-align:left;max-width:560px;margin:12px auto 0"><summary>Sinopse</summary><p>${esc(it.desc)}</p></details>` : ''}</div>`;
 }
 function resultView() {
@@ -1280,6 +1408,7 @@ function resultView() {
     S.anim = { key: akey, playing: !reduce && seenOnce(akey) };
   }
   if (S.anim.playing) return suspenseView(rd);
+  if (R.winner && seenOnce(`party:${S.code}:${R.round}:${R.winner}`)) setTimeout(celebrate, 250);
   put('mine', 'empty', () => '');
   put('banner', ['result', R.round, R.winner, rd.voters], () => R.winner
     ? `<h2>Temos ${t.o === 'a' ? 'uma vencedora' : 'um vencedor'}!</h2><p>${plural(rd.voters, 'pessoa votou', 'pessoas votaram')} nesta rodada.</p>`
@@ -1294,12 +1423,12 @@ function resultView() {
       } else {
         tie = `<div class="tiebox"><h3>Empate entre ${names}</h3>
           ${rd.L.length ? `<p class="muted">Não votaram em nenhum dos empatados (podem dar o voto de minerva):</p>
-            <div class="chips">${rd.L.map(k => `<span>${esc(nickOf(k))}</span>`).join('')}</div>`
+            <div class="chips">${rd.L.map(k => `<span>${personHTML(k, 20)}</span>`).join('')}</div>`
             : '<p class="muted">Todo mundo votou em algum dos empatados, então não há voto de minerva. O host pode fazer um desempate ou sortear.</p>'}
           ${isHost() ? '' : '<p class="small muted">Aguardando o host decidir como desempatar.</p>'}</div>`;
       }
     }
-    return (R.winner ? winnerCard(R.winner, R.method) : tie) +
+    return (R.winner ? winnerCard(R.winner, R.method) + podiumHTML() : tie) +
       `<div class="section-h"><h3>${rd.unit === 'pts' ? 'Pontos' : 'Votos'} de cada ${esc(t.um)}</h3><span class="small muted">sem mostrar quem votou</span></div>` +
       resultsHTML(rd) + historyHTML(true) +
       (R.winner && !isHost() ? '<p class="small muted" style="margin-top:14px">Aguardando o host encerrar a sessão.</p>' : '');
@@ -1320,7 +1449,7 @@ function revealedBy() {
   const R = S.room;
   if (!(R.status === 'done' && R.reveal === R.round && S.revealKey === `reveal:${S.code}:${R.round}` && S.revealMap)) return null;
   if (S.revealPlaying) return null; // não estraga o suspense enquanto a animação roda
-  return new Map([...S.revealMap].map(([item, k]) => [item, S.nicks.has(k) ? nickOf(k) : 'alguém que saiu']));
+  return S.revealMap; // Map(indicação -> apelido de quem indicou)
 }
 function finalHTML() {
   const R = S.room, rd = (R.rounds || []).filter(r => r.totals).at(-1);
@@ -1329,7 +1458,7 @@ function finalHTML() {
   const rate = S.shelf.has(R.winner) ? `<div class="box rate-cta"><div style="flex:1;min-width:0"><b>⭐ O que vocês acharam?</b>
       <div class="small muted">${st.n ? `Média <b>${fmtAvg(st.avg)}</b> · ${plural(st.n, 'nota', 'notas')}` : 'Ninguém deu nota ainda.'}${mine ? ` · sua nota: ${starsTxt(mine.stars)}` : ''}</div></div>
       <button class="btn sm" data-act="shelf-open" data-id="${esc(R.winner)}">${mine ? 'Ver notas' : 'Dar minha nota'}</button></div>` : '';
-  return winnerCard(R.winner, R.method, by?.get(R.winner) || '') + rate +
+  return winnerCard(R.winner, R.method, by?.has(R.winner) ? whoHTML(by.get(R.winner)) : '') + rate + podiumHTML() +
     `<div class="section-h"><h3>Resultado final</h3><span class="small muted">${by ? 'agora com quem indicou' : 'sem mostrar quem votou'}</span></div>` +
     resultsHTML(rd, by) + historyHTML(true);
 }
@@ -1338,7 +1467,7 @@ function finalView() {
   put('banner', ['done', R.reveal === R.round], () => `<h2>Sessão encerrada</h2><p>Escolha feita! ${isHost() ? 'Você pode começar uma nova sessão nesta mesma sala.' : ''}</p>`);
   put('mine', 'empty', () => '');
   const by = revealedBy(), st = rateStats(R.winner);
-  put('board', ['done', R.winner, R.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length), by && [...by], st.n, st.avg, S.rates.get(`${R.winner}_${S.myK}`)?.stars, S.shelf.has(R.winner)], finalHTML);
+  put('board', ['done', R.winner, R.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length), by && [...by], st.n, st.avg, S.rates.get(`${R.winner}_${S.myK}`)?.stars, S.shelf.has(R.winner), avSig()], finalHTML);
 }
 
 /* ---------- progresso de leitura (no fim da sessão, enquanto a galera lê) ---------- */
@@ -1360,8 +1489,8 @@ function progView() {
     <form class="row" data-form="prog" autocomplete="off" style="margin-top:8px"><input id="p-note" maxlength="40" placeholder="${esc(P.ph)}" value="${esc(my?.note || '')}" aria-label="Onde você parou" style="flex:1;min-width:0"><button class="btn soft sm">Salvar</button></form>`);
   const list = [...S.nicks.entries()].map(([k, n]) => { const p = S.prog.get(k); return { k, nick: n.nick, p: p && p.sid === R.winner ? p : null }; })
     .sort((a, b) => ((b.p?.pct ?? -1) - (a.p?.pct ?? -1)) || a.nick.localeCompare(b.nick));
-  put('prog-list', list.map(x => [x.k, x.nick, x.p?.pct, x.p?.note]), () => `<div class="plist">${list.map(x => `<div class="pr">
-    <span class="pn">${esc(x.nick)}${x.k === S.myK ? ' (você)' : ''}</span><span class="pv">${x.p ? (x.p.pct === 100 ? '✓ ' + P.fim : x.p.pct + '%') : '—'}</span>
+  put('prog-list', [list.map(x => [x.k, x.nick, x.p?.pct, x.p?.note]), avSig()], () => `<div class="plist">${list.map(x => `<div class="pr">
+    <span class="pn">${avatarHTML(x.k, 24)}${esc(x.nick)}${x.k === S.myK ? ' (você)' : ''}</span><span class="pv">${x.p ? (x.p.pct === 100 ? '✓ ' + P.fim : x.p.pct + '%') : '—'}</span>
     <div class="pbar"><i style="width:${x.p?.pct || 0}%"></i></div>${x.p?.note ? `<span class="pnote">${esc(x.p.note)}</span>` : ''}</div>`).join('')}</div>`);
 }
 async function saveProg(pct, note) {
@@ -1410,7 +1539,7 @@ function playReveal() {
   const rowHTML = (id, shown) => {
     const win = id === R.winner, it = S.items.get(id);
     const cov = coverImg(it?.cover, 'rev-cov') || `<span class="rev-cov ph" style="--h:${hue(id + (it?.title || ''))}">${esc((titleOf(id).trim()[0] || '?').toUpperCase())}</span>`;
-    const who = shown ? `<span class="pop">indicad${t.o} por <b>${esc(by.get(id) || 'alguém que saiu')}</b></span>` : '<span class="dots" aria-label="revelando"><i></i><i></i><i></i></span>';
+    const who = shown ? `<span class="pop">indicad${t.o} por ${whoHTML(by.get(id))}</span>` : '<span class="dots" aria-label="revelando"><i></i><i></i><i></i></span>';
     return `<div class="rev-row ${win ? 'win' : ''}">${cov}<div class="rev-txt"><b>${esc(titleOf(id))}</b><span class="rev-who">${who}</span></div>${win ? '<span class="rev-crown" aria-hidden="true">👑</span>' : ''}</div>`;
   };
   let i = 0, ended = false;
@@ -1432,6 +1561,7 @@ function playReveal() {
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     timers.push(setTimeout(() => {
       row.outerHTML = rowHTML(id, true);
+      buzz(win ? [40, 60, 90] : 12);
       i++;
       timers.push(setTimeout(step, win ? 500 : 800));
     }, win ? 2300 : 1400));
@@ -1447,9 +1577,13 @@ function playReveal() {
 /* ---------- participantes ---------- */
 function peopleView() {
   const list = [...S.nicks.entries()].sort((a, b) => a[1].nick.localeCompare(b[1].nick));
-  put('people', [list.map(([k, n]) => [k, n.nick]), S.myK, S.room.hostK], () => `
+  put('people', [list.map(([k, n]) => [k, n.nick, n.emoji || '']), S.myK, S.room.hostK], () => `
     <div class="section-h"><h3>Na sala</h3><span class="muted small">${plural(list.length, 'pessoa', 'pessoas')}</span></div>
-    <div class="people">${list.map(([k, n]) => `<span class="${k === S.myK ? 'me' : ''}">${k === S.room.hostK ? `<span class="crown">${ico('crown', 13)}</span> ` : ''}${esc(n.nick)}${k === S.myK ? ' (você)' : ''}</span>`).join('')}</div>`);
+    <div class="people">${list.map(([k, n]) => {
+      const inner = `${avatarHTML(k, 26)}${k === S.room.hostK ? `<span class="crown">${ico('crown', 13)}</span>` : ''}${esc(n.nick)}${k === S.myK ? ' (você)' : ''}`;
+      return k === S.myK ? `<button class="me" data-act="avatar" title="Trocar seu avatar">${inner}</button>` : `<span>${inner}</span>`;
+    }).join('')}</div>
+    <p class="small muted" style="margin:6px 0 0">Toque no seu nome pra escolher um avatar.</p>`);
 }
 
 /* ---------- controles do host ---------- */
@@ -1551,6 +1685,7 @@ async function vote(id) {
   }
   let veto = myVeto();
   if (veto === id) veto = null; // votar numa vetada tira o veto
+  buzz(12);
   const p = writeBallot(list, veto);
   if (vm === 'single') toast(`Voto registrado: ${titleOf(id)}`);
   else if (!list.length) toast('Voto removido.');
@@ -1579,6 +1714,7 @@ async function vetoItem(id) {
   if (id === (myItem() || S.secret?.item)) return toast('Você não pode vetar a sua indicação.');
   const veto = myVeto() === id ? null : id;
   const list = myVotes().filter(x => x !== veto); // vetar uma que você votou tira o voto dela
+  buzz(veto ? [20, 40, 20] : 10);
   const p = writeBallot(list, veto);
   toast(veto ? `Veto registrado: ${titleOf(id)} (−1 voto)` : 'Veto removido.');
   await p;
@@ -1829,6 +1965,7 @@ app.addEventListener('click', e => {
     if (el.getAttribute('aria-disabled') === 'true') return;
     vote(el.dataset.id).catch(err => toast(errMsg(err))); return;
   }
+  if (act === 'avatar') { pickAvatar(); return; }
   if (act === 'veto') { e.stopPropagation(); vetoItem(el.dataset.id).catch(err => toast(errMsg(err))); return; }
   if (act === 'anim-skip') { if (S.anim) { clearTimeout(S.anim.timer); S.anim.playing = false; } update(); return; }
   if (act === 'prog-pct') { saveProg(+el.dataset.p, $('#p-note')?.value ?? myProg()?.note ?? '').then(() => toast('Progresso salvo!')).catch(err => toast(errMsg(err))); return; }
@@ -1965,6 +2102,9 @@ app.addEventListener('submit', e => {
     });
   }
 });
+
+// atalho só pros testes locais (emulador no computador; nunca existe no site publicado)
+if (EMU) window.__votai = { playOpener, celebrate };
 
 /* ================= início ================= */
 (async function start() {

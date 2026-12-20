@@ -62,6 +62,11 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **Revelar quem indicou:** no fim da sessão, o host pode revelar quem indicou cada opção, com animação (o vencedor por último). A estante guarda quem indicou o vencedor.
 - **Notas na estante:** cada pessoa dá de 1 a 5 estrelas e um comentário curto em qualquer item da estante; a estante mostra a média.
 - **Progresso (livros, séries e jogos):** depois da escolha, cada um marca onde parou (0 a 100% e uma anotação tipo "cap. 12"), e a sala vê quem está mais adiantado.
+- **Avatar:** cada pessoa aparece com um círculo com as iniciais (cor própria) ou um emoji que ela escolhe tocando no próprio nome. O avatar aparece em "Na sala", no topo, no progresso de leitura, na revelação de quem indicou, nas notas e no voto de minerva.
+- **Abertura temática da votação:** cortina abrindo (filmes), TV ligando (séries), PRESS START (jogos), carimbo na ficha (livros), vinil girando (músicas), bandeja chegando (comida), carimbo de embarque (viagem). Passa uma vez por aparelho; tocar pula.
+- **Comemoração do vencedor com a cara do tema:** pipoca, pixels, páginas voando, batata frita, aviõezinhos, confete…
+- **Pódio de 1º, 2º e 3º** com as capas, e **barras com a cara do tema** (fita de filme, barra de vida, rota de avião, ketchup, marcador de livro, equalizador).
+- **Sensação de app:** transição suave entre as telas, vibração leve no celular (onde o navegador permite), esqueleto enquanto a sala carrega, texturas de fundo por tema (grão de película, linhas de TV antiga…). Quem pediu "menos movimento" no celular não vê as animações.
 - **Salas recentes com a cara do tema:** cada sala da lista usa as cores, a fonte e o ícone do tema dela.
 
 ## Privacidade
