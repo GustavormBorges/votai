@@ -7,7 +7,7 @@
 <meta name="description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais.">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=12">
+<link rel="manifest" href="manifest.webmanifest?v=13">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -328,7 +328,87 @@ details.hist summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 #modal.on,#alert.on{display:grid}
 #alert{z-index:45}
 #modal .m,#alert .m{width:min(100%,460px);background:var(--card);color:var(--ink);border-radius:20px;padding:20px;display:grid;gap:12px;margin-bottom:env(safe-area-inset-bottom)}
+#modal .m,#alert .m{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
 @media(min-width:640px){#modal,#alert{place-items:center}}
+
+/* ---------- configurações: caixinha de marcar ---------- */
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;cursor:pointer}
+label.check input{width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0;accent-color:var(--accent)}
+label.check b{display:block;font-size:15px}
+label.check .hint{display:block}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+
+/* ---------- indicações escondidas ---------- */
+.cand.blurred .t{filter:blur(6px);opacity:.75;user-select:none;-webkit-user-select:none;letter-spacing:.06em;overflow:hidden}
+.cand.blurred .art{filter:blur(3px) saturate(.6)}
+.cand.blurred .n{opacity:.9}
+
+/* ---------- veto ---------- */
+.chip.veto.on{background:#e5484d;border-color:#e5484d;color:#fff}
+.cand.vetoed{box-shadow:0 0 0 2px #e5484d inset;opacity:.88}
+.cand.vetoed .t{text-decoration:line-through;text-decoration-color:#e5484d;text-decoration-thickness:2px}
+
+/* ---------- apuração com suspense ---------- */
+.res.anim .bar i{transition:width .35s ease}
+.res .r.bump{animation:bump .45s ease}
+.res .r.drop{animation:drop .5s ease}
+@keyframes bump{40%{transform:scale(1.025);border-color:var(--good)}}
+@keyframes drop{30%{transform:translateX(-5px);border-color:#e5484d}60%{transform:translateX(4px)}}
+.res .sub.by{opacity:.95}
+.winner .byline{margin-top:8px;font-size:15px}
+
+/* ---------- revelar quem indicou ---------- */
+.rev-ov{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:16px;animation:fadein .25s ease}
+.rev{width:min(100%,460px);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;gap:12px;background:var(--card);color:var(--ink);border-radius:20px;padding:20px}
+.rev h2{margin:0;font-family:var(--fh);font-weight:var(--hw)}
+.rev-list{display:grid;gap:10px;overflow:auto;padding:2px}
+.rev-row{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;background:var(--surface);animation:slidein .35s ease}
+.rev-row.win{background:linear-gradient(135deg,var(--surface),color-mix(in srgb,var(--accent) 28%,var(--surface)));box-shadow:0 0 0 2px var(--accent)}
+.rev-cov{width:40px;height:58px;flex:none;border-radius:4px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.rev-cov.ph{display:grid;place-items:center;font:700 20px/1 var(--fh);color:#fff;background:linear-gradient(160deg,hsl(var(--h) 45% 40%),hsl(calc(var(--h) + 25) 45% 22%))}
+.rev-txt{flex:1;min-width:0;display:grid;gap:2px}
+.rev-txt b{overflow-wrap:anywhere}
+.rev-who{font-size:14px;color:var(--muted);min-height:20px}
+.rev-who .pop{display:inline-block;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+.rev-who .pop b{color:var(--ink)}
+.rev-row.win .rev-who .pop{font-size:16px}
+.rev-crown{font-size:26px;animation:pop .6s cubic-bezier(.2,1.6,.4,1)}
+.rev-act{justify-content:flex-end}
+.rev-list.static .rev-row,.rev-list.static .pop,.rev-list.static .rev-crown{animation:none}
+.dots{display:inline-flex;gap:4px;align-items:center;height:20px}
+.dots i{width:7px;height:7px;border-radius:50%;background:currentColor;animation:dot 1s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
+@keyframes slidein{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:none}}
+@keyframes fadein{0%{opacity:0}100%{opacity:1}}
+
+/* ---------- notas ---------- */
+.rate-cta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.sh .sh-st{color:var(--accent);font-weight:800}
+.sh .sh-st span{color:var(--muted);font-weight:600}
+.rates{margin-top:14px;display:grid;gap:10px;color:var(--ink)}
+.rates h4{margin:0;font-size:16px}
+.rt{padding:10px 12px;border-radius:12px;background:var(--surface)}
+.rt p{margin:4px 0 0;white-space:pre-line;font-size:15px}
+.stars{color:var(--accent);letter-spacing:1px}
+.rate-form{display:grid;gap:8px;padding:12px;border-radius:12px;border:1.5px dashed var(--line)}
+.rate-form textarea{font:inherit}
+.star-pick{display:flex;gap:4px}
+.star{width:44px;height:44px;border:0;border-radius:10px;background:transparent;font-size:32px;line-height:1;color:var(--line);cursor:pointer;padding:0;transition:transform .1s,color .1s}
+.star.on{color:var(--accent)}
+.star:active{transform:scale(.88)}
+.star:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+
+/* ---------- progresso ---------- */
+.pct-row{display:flex;flex-wrap:wrap;gap:6px}
+.plist{display:grid;gap:10px;margin-top:14px}
+.pr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+.pr .pn{font-weight:700;overflow-wrap:anywhere}
+.pr .pv{font-weight:800;font-size:14px;font-variant-numeric:tabular-nums}
+.pr .pbar{grid-column:1/-1;height:8px;border-radius:99px;background:var(--surface);overflow:hidden}
+.pr .pbar i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .4s ease}
+.pr .pnote{grid-column:1/-1;font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body data-theme="geral" data-layout="list">
@@ -337,6 +417,6 @@ details.hist summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

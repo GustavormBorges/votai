@@ -56,6 +56,12 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **Moderação:** o host pode remover indicações, trocar o nome, o tema e o modo de votação, e **apagar a sala** pela lixeirinha da tela inicial (com confirmação dupla). Apagar remove tudo: indicações, votos, estante, apelidos e PINs.
 - **Lixeira nas salas recentes:** cada sala da tela inicial tem uma lixeira à direita. Participante: sai da sala (a indicação dele sai junto se a votação ainda não começou). Host: escolhe entre **apagar a sala** ou **sair e passar o host**, escolhendo o novo host numa lista com os apelidos. O novo host recebe um aviso (e um push, se tiver ativado). Sala que não existe mais só sai da lista.
 - **Sinopse igual em todos os temas:** aberta, ela vira um cartão largo com a capa ao lado, o texto numa caixa com rolagem e o fundo nas cores da capa. O botão tem um triângulo que gira quando abre e fecha.
+- **Veto (opcional, o host liga nas configurações):** cada pessoa pode vetar 1 indicação, que perde 1 voto na apuração (no ranking, 1 ponto). Não vale no voto de minerva.
+- **Indicações escondidas até a votação (opcional):** pra todo mundo, ou pra todo mundo menos o host. Cada um só vê a própria; as outras aparecem borradas, sem o título na tela. É um esconderijo visual, pra ninguém se influenciar: os dados continuam no banco como sempre.
+- **Apuração com suspense:** os votos aparecem um por um antes do resultado (com botão Pular). Passa uma vez por aparelho.
+- **Revelar quem indicou:** no fim da sessão, o host pode revelar quem indicou cada opção, com animação (o vencedor por último). A estante guarda quem indicou o vencedor.
+- **Notas na estante:** cada pessoa dá de 1 a 5 estrelas e um comentário curto em qualquer item da estante; a estante mostra a média.
+- **Progresso (livros, séries e jogos):** depois da escolha, cada um marca onde parou (0 a 100% e uma anotação tipo "cap. 12"), e a sala vê quem está mais adiantado.
 - **Salas recentes com a cara do tema:** cada sala da lista usa as cores, a fonte e o ícone do tema dela.
 
 ## Privacidade

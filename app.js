@@ -2,10 +2,10 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
-  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc,
+  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=12';
+import * as CFG from './config.js?v=13';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -16,7 +16,7 @@ const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const nickKey = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_.-]/g, '').slice(0, 20);
 const cleanText = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const plural = (n, um, varios) => `${n} ${Math.abs(n) === 1 ? um : varios}`;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function genCode() {
   const a = new Uint32Array(5); crypto.getRandomValues(a);
@@ -128,7 +128,7 @@ function waitUser() {
 /* ================= estado ================= */
 const S = {
   uid: null, code: null, room: null, myK: null,
-  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null, reads: new Map(), disq: new Map(), shelf: new Map(),
+  nicks: new Map(), items: new Map(), voted: new Map(), secret: null, ballot: null, reads: new Map(), disq: new Map(), shelf: new Map(), rates: new Map(), prog: new Map(),
   unsub: [], ready: {}, editing: false, tallying: false, nav: 0, busy: false,
 };
 function stopRoom() { S.unsub.forEach(f => { try { f(); } catch {} }); S.unsub = []; clearTimeout(S.slowT); }
@@ -174,6 +174,7 @@ const logoSvg = () => `<svg width="34" height="34" viewBox="0 0 64 64" aria-hidd
 let homeTab = 'join', homeTheme = 'livros';
 function renderHome(msg) {
   stopRoom(); S.code = null; S.room = null; S.nav++;
+  document.querySelector('.rev-ov')?.remove();
   applyTheme(homeTab === 'create' ? homeTheme : 'geral');
   const recent = getRecent();
   const themeOpts = Object.entries(THEMES).map(([k, t]) => `
@@ -368,8 +369,10 @@ async function doCreate(nameRaw, theme, nickRaw, pin, mode = 'single') {
 function openRoom() {
   stopRoom();
   const my = S.nav;
-  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null; S.reads = new Map(); S.disq = new Map(); S.shelf = new Map();
-  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false, shelf: false };
+  S.items = new Map(); S.nicks = new Map(); S.voted = new Map(); S.secret = null; S.ballot = null; S.reads = new Map(); S.disq = new Map(); S.shelf = new Map(); S.rates = new Map(); S.prog = new Map();
+  S.revealKey = null; S.revealMap = null; S.anim = null; S.revealPlaying = false;
+  document.querySelector('.rev-ov')?.remove();
+  S.ready = { room: false, nicks: false, items: false, voted: false, secret: false, ballot: false, reads: false, disq: false, shelf: false, rates: false, prog: false };
   S.mounted = false;
   renderLoading('Conectando…');
   S.slowT = setTimeout(() => { if (!S.mounted && my === S.nav) toast('A conexão está lenta… aguarde mais um pouco.'); }, 10000);
@@ -389,6 +392,8 @@ function openRoom() {
     arr.sort((a, b) => (b[1].at?.toMillis?.() ?? Infinity) - (a[1].at?.toMillis?.() ?? Infinity));
     S.shelf = new Map(arr);
   }, true);
+  listen(rcol('rates'), 'rates', qs => { S.rates = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
+  listen(rcol('prog'), 'prog', qs => { S.prog = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
   listen(rref(), 'room', s => { S.room = s.exists() ? s.data() : null; });
   listen(rcol('nicks'), 'nicks', qs => { S.nicks = new Map(qs.docs.map(d => [d.id, d.data()])); });
   listen(rcol('items'), 'items', qs => {
@@ -403,7 +408,7 @@ function openRoom() {
 
 function mountShell() {
   app.innerHTML = `<div id="hdr"></div><section id="notif"></section><section id="banner" class="banner"></section><section id="mine"></section>
-    <section id="board"></section><section id="meet"></section><section id="shelf"></section><section id="people"></section><section id="host"></section>`;
+    <section id="board"></section><section id="prog"></section><section id="meet"></section><section id="shelf"></section><section id="people"></section><section id="host"></section>`;
   S.mounted = true;
 }
 // Re-renderiza uma região só quando os dados dela mudam (não apaga o que você está digitando).
@@ -425,6 +430,11 @@ const myVotes = () => {
   return Array.isArray(S.ballot.items) ? S.ballot.items.slice() : (S.ballot.item ? [S.ballot.item] : []);
 };
 const myVote = () => myVotes()[0] || null;
+const myVeto = () => (S.ballot && S.room && S.ballot.r === S.room.round && S.ballot.veto) || null;
+// veto vale em votação normal e no desempate, nunca no voto de minerva
+const vetoOn = () => !!S.room?.veto && !S.room.elig && (curRound()?.kind || 'geral') !== 'minerva';
+// indicações escondidas (borrão) até a votação abrir
+const blurFor = () => S.room?.status === 'lobby' && (S.room.blur === 'all' || (S.room.blur === 'nohost' && !isHost()));
 const vmodeNow = () => S.room?.vmode || 'single';
 const nickOf = k => S.nicks.get(k)?.nick || k;
 const titleOf = id => S.items.get(id)?.title || '(removido)';
@@ -434,6 +444,8 @@ function eligibleKeys() {
   return R.elig ? R.elig.slice() : [...S.nicks.keys()];
 }
 
+// redesenha só se ainda estiver numa sala (animações podem terminar depois que a pessoa saiu)
+const refresh = () => { if (S.room && S.code) update(); };
 function update() {
   if (!Object.values(S.ready).every(Boolean)) return;
   const R = S.room;
@@ -462,6 +474,7 @@ function update() {
   else if (R.status === 'tally') tallyView();
   else if (R.status === 'result') resultView();
   else finalView();
+  progView();
   meetView();
   shelfView();
   peopleView();
@@ -470,6 +483,7 @@ function update() {
   deadlineTick();
   checkNotices();
   ensurePush();
+  revealCheck();
 
   // o celular do host faz a apuração
   if (R.status === 'tally' && isHost()) runTally();
@@ -489,7 +503,7 @@ function candHTML(id, it, i, opts = {}) {
   const [w, j] = STAGGER[i % STAGGER.length];
   const initial = esc((it.title.trim()[0] || '?').toUpperCase());
   const hasCover = !!cleanCover(it.cover);
-  const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted', hasCover && 'has-cover', opts.disabled && 'off'].filter(Boolean).join(' ');
+  const cls = ['cand', opts.mine && 'mine', opts.voted && 'voted', opts.vetoed && 'vetoed', hasCover && 'has-cover', opts.disabled && 'off'].filter(Boolean).join(' ');
   const inner = `<span class="art" data-i="${initial}" aria-hidden="true">${coverImg(it.cover)}</span>
     <span class="txt"><span class="t">${esc(it.title)}</span>${it.note ? `<span class="n">${esc(it.note)}</span>` : ''}${opts.extra || ''}${synHTML(it.desc, id)}</span>
     ${opts.rank ? `<span class="rk">${opts.rank}º</span>` : ''}
@@ -503,13 +517,21 @@ function candHTML(id, it, i, opts = {}) {
   return `<div class="${cls}" style="${style}">${inner}</div>`;
 }
 
+// indicação dos outros enquanto está escondida: nada do conteúdo vai pra tela
+function blurCardHTML(id) {
+  const n = 7 + (hue(id + 'w') % 8);
+  return `<div class="cand blurred" style="--h:${hue(id)}"><span class="art" data-i="?" aria-hidden="true"></span>
+    <span class="txt"><span class="t" aria-hidden="true">${'█'.repeat(n)}</span><span class="n">🔒 escondida até a votação</span></span></div>`;
+}
+
 /* ---------- LOBBY ---------- */
 function lobbyView() {
   const t = TH(), mine = myItem(), items = [...S.items.entries()];
   const md = MODES[S.room.mode || 'single'] || MODES.single;
-  put('banner', ['lobby', t.ask, md.short], () => `<h2>${esc(t.ask)}</h2>
-    <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê. Quando todo mundo tiver indicado, o host libera a votação.</p>
-    <p class="small"><span class="pill">Votação: ${esc(md.label)}</span></p>`);
+  const blurOpt = S.room.blur || 'off';
+  put('banner', ['lobby', t.ask, md.short, !!S.room.veto, blurOpt], () => `<h2>${esc(t.ask)}</h2>
+    <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê${blurOpt !== 'off' ? `, e as indicações ficam escondidas ${blurOpt === 'nohost' ? '(menos pro host) ' : ''}até a votação abrir` : ''}. Quando todo mundo tiver indicado, o host libera a votação.</p>
+    <p class="small pills"><span class="pill">Votação: ${esc(md.label)}</span>${S.room.veto ? '<span class="pill">🚫 Com veto</span>' : ''}${blurOpt !== 'off' ? `<span class="pill">🙈 Indicações escondidas${blurOpt === 'nohost' ? ' (menos pro host)' : ''}</span>` : ''}</p>`);
   const mineIt = mine ? S.items.get(mine) : null;
   const lost = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
   put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, mineIt?.cover, mineIt?.desc, S.editing, lost, S.room.theme], () => {
@@ -540,9 +562,14 @@ function lobbyView() {
   const host = isHost();
   const seenMap = Object.fromEntries(items.map(([id]) => [id, seenBy(id)]));
   const myReads = S.reads.get(S.myK) || [];
-  put('board', ['lobby', items, mine, host, seenMap, myReads, [...S.nicks.entries()].map(([k, n]) => k + n.nick)], () => `
+  const hidden = blurFor();
+  put('board', ['lobby', items, mine, host, seenMap, myReads, [...S.nicks.entries()].map(([k, n]) => k + n.nick), hidden, blurOpt], () => hidden ? `
     <div class="section-h"><h3>Indicações</h3><span class="muted small">${plural(items.length, 'indicação', 'indicações')}</span></div>
-    ${items.length ? `<p class="small muted" style="margin:-4px 0 10px">Toque em <b>${esc(t.seen[0])}</b> nas indicações que você já conhece. ${host ? 'Você (host) decide se desclassifica.' : 'O host decide se desclassifica.'}</p>
+    ${items.length ? `<p class="small muted" style="margin:-4px 0 10px">As indicações ficam escondidas até a votação abrir. Você só vê a sua.</p>
+      <div class="cands">${items.map(([id, it], i) => id === mine ? candHTML(id, it, i, { mine: true, tag: 'sua' }) : blurCardHTML(id)).join('')}</div>`
+      : `<div class="empty">Nenhuma indicação ainda. Seja ${t.o === 'a' ? 'a' : 'o'} primeir${t.o}!</div>`}` : `
+    <div class="section-h"><h3>Indicações</h3><span class="muted small">${plural(items.length, 'indicação', 'indicações')}</span></div>
+    ${items.length ? `<p class="small muted" style="margin:-4px 0 10px">${blurOpt === 'nohost' && host ? '🙈 Só você (host) vê as indicações: pra galera elas estão escondidas. ' : ''}Toque em <b>${esc(t.seen[0])}</b> nas indicações que você já conhece. ${host ? 'Você (host) decide se desclassifica.' : 'O host decide se desclassifica.'}</p>
       <div class="cands">${items.map(([id, it], i) => {
         const who = seenMap[id], iSeen = who.includes(S.myK);
         const line = who.length ? `<span class="seen">${esc(joinNames(who.map(nickOf)))} ${esc(who.length === 1 ? t.seen[1] : t.seen[2])}</span>` : '';
@@ -764,23 +791,61 @@ function meetView() {
 function shelfView() {
   const list = [...S.shelf.entries()];
   const host = isHost();
-  put('shelf', [list.map(([k, v]) => [k, v.title, v.cover, v.at?.toMillis?.()]), host, S.room.theme], () => !list.length ? '' : `
+  const stats = Object.fromEntries(list.map(([k]) => { const st = rateStats(k); return [k, [st.n, st.avg]]; }));
+  put('shelf', [list.map(([k, v]) => [k, v.title, v.cover, v.at?.toMillis?.()]), host, S.room.theme, stats], () => !list.length ? '' : `
     <div class="section-h"><h3>📚 Estante do clube</h3><span class="muted small">${plural(list.length, 'escolhido', 'escolhidos')}</span></div>
     <div class="shelf">${list.map(([id, x], i) => `<div class="sh" style="--h:${hue(id + x.title)}" role="button" tabindex="0" data-act="shelf-open" data-id="${esc(id)}" aria-label="Ver ${esc(x.title)}">
       <div class="sh-cov">${coverImg(x.cover) || `<span>${esc((x.title.trim()[0] || '?').toUpperCase())}</span>`}</div>
       <small class="sh-n">Sessão ${list.length - i}</small>
       <b>${esc(x.title)}</b>${x.at?.toDate ? `<small>${esc(fmtDay(x.at.toDate()))}</small>` : ''}
+      ${stats[id][0] ? `<small class="sh-st">★ ${fmtAvg(stats[id][1])} <span>(${stats[id][0]})</span></small>` : ''}
       ${host ? `<button class="sh-x" data-act="shelf-rm" data-id="${esc(id)}" aria-label="Tirar da estante">${ico('x', 14)}</button>` : ''}</div>`).join('')}</div>
-    <p class="small muted" style="margin:6px 0 0">Toque num deles pra ver os detalhes. O que já está na estante não pode ser indicado de novo.</p>`);
+    <p class="small muted" style="margin:6px 0 0">Toque num deles pra ver os detalhes e dar sua nota. O que já está na estante não pode ser indicado de novo.</p>`);
 }
 const METHOD_LABEL = { geral: 'na votação', desempate: 'na votação de desempate', minerva: 'no voto de minerva', sorteio: 'no sorteio' };
 function openShelfItem(id) {
   const list = [...S.shelf.entries()];
   const i = list.findIndex(([k]) => k === id); if (i < 0) return;
   const x = list[i][1];
-  const meta = [`Sessão ${list.length - i}`, x.at?.toDate ? fmtDay(x.at.toDate()) : '', METHOD_LABEL[x.method] ? `escolhid${TH().o} ${METHOD_LABEL[x.method]}` : ''].filter(Boolean).join(' · ');
-  showInfo(x.title, `<div class="shd">${coverImg(x.cover, 'shd-cov')}<div>${x.note ? `<p style="margin:0"><i>${esc(x.note)}</i></p>` : ''}<p class="small" style="margin:4px 0 0">${esc(meta)}</p></div></div>
-    ${x.desc ? `<div class="syn-box">${esc(x.desc)}</div>` : '<p class="small">Sem sinopse.</p>'}`);
+  const t = TH();
+  const meta = [`Sessão ${list.length - i}`, x.at?.toDate ? fmtDay(x.at.toDate()) : '', METHOD_LABEL[x.method] ? `escolhid${t.o} ${METHOD_LABEL[x.method]}` : ''].filter(Boolean).join(' · ');
+  const st = rateStats(id);
+  const my = S.rates.get(`${id}_${S.myK}`);
+  const rates = st.list.slice().sort((a, b) => (b.at?.toMillis?.() ?? 0) - (a.at?.toMillis?.() ?? 0));
+  showInfo(x.title, `<div class="shd">${coverImg(x.cover, 'shd-cov')}<div>${x.note ? `<p style="margin:0"><i>${esc(x.note)}</i></p>` : ''}<p class="small" style="margin:4px 0 0">${esc(meta)}</p>
+      ${x.by ? `<p class="small" style="margin:4px 0 0">🎭 indicad${t.o} por <b>${esc(x.by)}</b></p>` : ''}</div></div>
+    ${x.desc ? `<div class="syn-box">${esc(x.desc)}</div>` : '<p class="small">Sem sinopse.</p>'}
+    <div class="rates"><h4>⭐ Notas${st.n ? ` · média ${fmtAvg(st.avg)} (${st.n})` : ''}</h4>
+      ${rates.length ? rates.map(r => `<div class="rt"><div><b>${esc(S.nicks.has(r.k) ? nickOf(r.k) : r.k)}</b> <span class="stars" aria-label="${r.stars} de 5">${starsTxt(r.stars)}</span></div>${r.text ? `<p>${esc(r.text)}</p>` : ''}</div>`).join('') : '<p class="small" style="margin:0">Ninguém deu nota ainda. Seja o primeiro!</p>'}
+      <div class="rate-form" data-sid="${esc(id)}" data-stars="${my?.stars || 0}">
+        <b class="small">${my ? 'Sua nota' : 'Dê sua nota'}</b>
+        <div class="star-pick" role="group" aria-label="Sua nota de 1 a 5">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${n <= (my?.stars || 0) ? 'on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'estrela' : 'estrelas'}">★</button>`).join('')}</div>
+        <textarea maxlength="280" rows="2" placeholder="Comentário (opcional)" aria-label="Comentário">${esc(my?.text || '')}</textarea>
+        <p class="err"></p>
+        <div class="row"><button type="button" class="btn sm" data-x="rate-save" style="flex:1">Salvar nota</button>${my ? '<button type="button" class="btn ghost sm" data-x="rate-del">Apagar</button>' : ''}</div>
+      </div></div>`);
+  const el = $('#alert'), close = el.onclick;
+  el.onclick = e => {
+    const star = e.target.closest('[data-star]'), x = e.target.closest('[data-x]')?.dataset.x;
+    const f = el.querySelector('.rate-form');
+    if (star && f) {
+      const n = +star.dataset.star; f.dataset.stars = n;
+      f.querySelectorAll('.star').forEach(b => b.classList.toggle('on', +b.dataset.star <= n));
+      return;
+    }
+    if (x === 'rate-save' || x === 'rate-del') {
+      const btn = e.target.closest('button'), err = f.querySelector('.err');
+      const stars = +f.dataset.stars, text = cleanText(f.querySelector('textarea').value, 280);
+      if (x === 'rate-save' && !(stars >= 1 && stars <= 5)) { err.textContent = 'Toque nas estrelas pra escolher de 1 a 5.'; return; }
+      btn.disabled = true;
+      const ref = rref('rates', `${id}_${S.myK}`);
+      (x === 'rate-save' ? setDoc(ref, { sid: id, k: S.myK, stars, text, at: serverTimestamp() }) : deleteDoc(ref))
+        .then(() => { toast(x === 'rate-save' ? 'Nota salva!' : 'Nota apagada.'); openShelfItem(id); })
+        .catch(e2 => { btn.disabled = false; err.textContent = errMsg(e2); });
+      return;
+    }
+    close(e);
+  };
 }
 
 /* ---------- capas e sugestões (APIs públicas e grátis) ---------- */
@@ -987,7 +1052,7 @@ function votingView() {
   const votedN = elig.filter(k => S.voted.get(k) === R.round).length;
   const total = elig.length;
   const pct = total ? Math.round(votedN / total * 100) : 0;
-  const mvs = myVotes(), vm = vmodeNow();
+  const mvs = myVotes(), vm = vmodeNow(), mv = myVeto(), vOn = vetoOn();
   const title = kind === 'minerva' ? 'Voto de minerva' : kind === 'desempate' ? 'Desempate' : 'Votação aberta';
   const how = vm === 'multi' ? `Escolha até 3 ${t.uns}: toque pra marcar ou desmarcar.`
     : vm === 'rank' ? `Monte seu ranking: toque na ordem (1º, 2º e 3º lugar). 1º vale 3 pontos, 2º vale 2 e 3º vale 1.`
@@ -996,23 +1061,26 @@ function votingView() {
     ? `Deu empate. Quem não votou ${R.cands.length > 2 ? 'em nenhum dos empatados' : 'em nenhum dos dois empatados'} decide agora.`
     : kind === 'desempate' ? 'Nova votação só entre os empatados. Todo mundo vota de novo.'
     : `${how} Você não pode votar no seu. Dá pra mudar até a votação fechar.`;
-  const mineTxt = !mvs.length ? '' : vm === 'rank' ? mvs.map((id, i) => `${i + 1}º ${titleOf(id)}`).join(' · ') : mvs.map(titleOf).join(', ');
+  const vetoTxt = vOn ? ` Você também pode vetar 1 ${t.um}: o veto conta −1 voto na apuração.` : '';
+  const mineTxt = [!mvs.length ? '' : vm === 'rank' ? mvs.map((id, i) => `${i + 1}º ${titleOf(id)}`).join(' · ') : mvs.map(titleOf).join(', '), mv ? `veto: ${titleOf(mv)}` : ''].filter(Boolean).join(' · ');
   const dl = R.deadline?.toMillis?.() || null;
-  put('banner', ['voting', R.round, kind, votedN, total, iCan, mvs, R.elig, [...S.nicks.keys()].length, vm, dl], () => `
-    <h2>${title}</h2><p>${esc(desc)}</p>
+  put('banner', ['voting', R.round, kind, votedN, total, iCan, mvs, R.elig, [...S.nicks.keys()].length, vm, dl, mv, vOn], () => `
+    <h2>${title}</h2><p>${esc(desc + vetoTxt)}</p>
     ${kind === 'minerva' ? `<div class="chips">${R.elig.map(k => `<span>${esc(nickOf(k))}</span>`).join('')}</div>` : ''}
     ${dl ? `<p class="deadline">⏰ <span id="countdown" data-dl="${dl}">${esc(countdownText(dl))}</span></p>` : ''}
     <div class="progress" aria-hidden="true"><i style="width:${pct}%"></i></div>
-    <p class="small"><b>${votedN} de ${total}</b> já ${votedN === 1 ? 'votou' : 'votaram'}${iCan ? (mvs.length ? ` · seu voto: <b>${esc(mineTxt)}</b>` : ' · falta você!') : ' · você não vota nesta rodada'}</p>`);
+    <p class="small"><b>${votedN} de ${total}</b> já ${votedN === 1 ? 'votou' : 'votaram'}${iCan ? (mineTxt ? ` · seu voto: <b>${esc(mineTxt)}</b>` : ' · falta você!') : ' · você não vota nesta rodada'}</p>`);
   put('mine', 'empty', () => '');
   const mine = myItem() || S.secret?.item;
-  put('board', ['voting', R.round, R.cands, R.cands.map(c => [S.items.get(c)?.title, S.items.get(c)?.cover, S.items.get(c)?.desc]), mvs, mine, iCan, vm], () => `
+  put('board', ['voting', R.round, R.cands, R.cands.map(c => [S.items.get(c)?.title, S.items.get(c)?.cover, S.items.get(c)?.desc]), mvs, mine, iCan, vm, mv, vOn], () => `
     ${vm !== 'single' && iCan ? `<p class="small muted" style="margin:12px 0 0">${vm === 'rank' ? 'Toque de novo pra tirar do ranking.' : `Marcados: ${mvs.length} de 3.`}</p>` : ''}
     <div class="cands" style="margin-top:12px">${R.cands.map((id, i) => {
       const it = S.items.get(id) || { title: '(removido)', note: '' };
       const own = id === mine, pos = mvs.indexOf(id);
-      const tag = own ? 'sua indicação' : pos >= 0 ? (vm === 'rank' ? '' : 'seu voto') : '';
-      return candHTML(id, it, i, { button: true, disabled: !iCan || own, voted: pos >= 0, mine: own, tag, rank: vm === 'rank' && pos >= 0 ? pos + 1 : 0 });
+      const vetoed = mv === id;
+      const tag = own ? 'sua indicação' : vetoed ? 'seu veto' : pos >= 0 ? (vm === 'rank' ? '' : 'seu voto') : '';
+      const vbtn = vOn && iCan && !own ? `<span class="acts"><button class="chip veto ${vetoed ? 'on' : ''}" data-act="veto" data-id="${esc(id)}" aria-pressed="${vetoed}">🚫 ${vetoed ? 'Vetado' : 'Vetar'}</button></span>` : '';
+      return candHTML(id, it, i, { button: true, disabled: !iCan || own, voted: pos >= 0, vetoed, mine: own, tag, rank: vm === 'rank' && pos >= 0 ? pos + 1 : 0, extra: vbtn });
     }).join('')}</div>`);
 }
 
@@ -1038,7 +1106,10 @@ async function runTally() {
     const members = ns.docs.map(d => d.id);
     const eligSet = R.elig ? new Set(R.elig) : null;
     const counts = Object.fromEntries(R.cands.map(c => [c, 0]));
+    const vetoes = Object.fromEntries(R.cands.map(c => [c, 0]));
+    const withVeto = (cr.veto ?? !!R.veto) && cr.kind !== 'minerva' && !R.elig;
     const byK = {};
+    let voters = 0;
     const vm = R.vmode || 'single';
     bs.forEach(d => {
       const b = d.data();
@@ -1046,12 +1117,16 @@ async function runTally() {
       if (eligSet && !eligSet.has(d.id)) return;
       let list = Array.isArray(b.items) ? b.items : (b.item ? [b.item] : []);
       list = [...new Set(list)].filter(x => x in counts).slice(0, vm === 'single' ? 1 : 3);
-      if (!list.length) return;
+      const v = withVeto && typeof b.veto === 'string' && b.veto in vetoes && !list.includes(b.veto) ? b.veto : null;
+      if (!list.length && !v) return;
+      voters++;
       list.forEach((x, i) => { counts[x] += vm === 'rank' ? 3 - i : 1; });
-      byK[d.id] = list;
+      if (v) vetoes[v]++;
+      if (list.length) byK[d.id] = list;
     });
     const base = cr.base || null;
-    const totals = Object.fromEntries(R.cands.map(c => [c, counts[c] + (base?.[c] || 0)]));
+    // o veto conta -1 (no ranking, -1 ponto)
+    const totals = Object.fromEntries(R.cands.map(c => [c, counts[c] - vetoes[c] + (base?.[c] || 0)]));
     const max = Math.max(...Object.values(totals));
     const tied = R.cands.filter(c => totals[c] === max);
     let winner = null, method = null, L = [];
@@ -1063,7 +1138,7 @@ async function runTally() {
     const fresh = await getDoc(rref());
     if (fresh.exists() && fresh.data().status === 'tally' && fresh.data().round === round) {
       const rounds = fresh.data().rounds.slice();
-      rounds[rounds.length - 1] = { ...cr, counts, totals, tied, L, winner, voters: Object.keys(byK).length, drawn: null };
+      rounds[rounds.length - 1] = { ...cr, counts, vetoes: withVeto ? vetoes : null, totals, tied, L, winner, voters, drawn: null };
       await updateDoc(rref(), { status: 'result', rounds, winner, method });
     }
   } catch (e) {
@@ -1075,18 +1150,69 @@ async function runTally() {
 }
 
 /* ---------- RESULTADO ---------- */
-function resultsHTML(rd) {
+const unitTxt = (v, pts) => pts ? plural(v, 'ponto', 'pontos') : plural(v, 'voto', 'votos');
+// by: Map(indicação -> apelido de quem indicou), depois que o host revela
+function resultsHTML(rd, by = null) {
   const ids = rd.cands.slice().sort((a, b) => (rd.totals[b] - rd.totals[a]) || titleOf(a).localeCompare(titleOf(b)));
   const max = Math.max(1, ...ids.map(i => rd.totals[i]));
   const isMin = rd.kind === 'minerva';
   const pts = rd.unit === 'pts';
+  const o = TH().o;
   return `<div class="res">${ids.map(id => {
     const v = rd.totals[id], win = rd.winner === id, tie = !rd.winner && rd.tied.includes(id);
-    const sub = isMin ? `${rd.base?.[id] || 0} da votação anterior + ${rd.counts[id]} de minerva` : '';
+    const nv = rd.vetoes?.[id] || 0;
+    const sub = isMin ? `${rd.base?.[id] || 0} da votação anterior + ${rd.counts[id]} de minerva`
+      : nv ? `${unitTxt(rd.counts[id] + (rd.base?.[id] || 0), pts)} − ${plural(nv, 'veto', 'vetos')}` : '';
+    const who = by && by.has(id) ? by.get(id) : '';
     return `<div class="r ${win ? 'win' : ''} ${tie ? 'tie' : ''}"><div class="hd">${coverImg(S.items.get(id)?.cover, 'rcov')}<span class="t">${esc(titleOf(id))}</span>
-      <span class="c">${pts ? plural(v, 'ponto', 'pontos') : plural(v, 'voto', 'votos')}</span></div>
-      <div class="bar"><i style="width:${Math.round(v / max * 100)}%"></i></div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
+      <span class="c">${unitTxt(v, pts)}</span></div>
+      <div class="bar"><i style="width:${Math.round(Math.max(0, v) / max * 100)}%"></i></div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}
+      ${who ? `<div class="sub by">indicad${o} por <b>${esc(who)}</b></div>` : ''}</div>`;
   }).join('')}</div>`;
+}
+
+/* ---------- apuração com suspense: os votos aparecem um por um ---------- */
+function suspenseView(rd) {
+  const R = S.room, pts = rd.unit === 'pts';
+  put('mine', 'empty', () => '');
+  put('banner', ['suspense', R.round], () => `<h2>🥁 Apuração</h2><p>Os votos estão aparecendo um por um…</p>`);
+  const max = Math.max(1, ...rd.cands.map(id => rd.totals[id]));
+  put('board', ['suspense', R.round], () => `<div class="res anim">${rd.cands.map(id => {
+    const v0 = rd.base?.[id] || 0;
+    return `<div class="r" data-id="${esc(id)}"><div class="hd">${coverImg(S.items.get(id)?.cover, 'rcov')}<span class="t">${esc(titleOf(id))}</span>
+      <span class="c" data-v="${v0}">${unitTxt(v0, pts)}</span></div><div class="bar"><i style="width:${Math.round(Math.max(0, v0) / max * 100)}%"></i></div></div>`;
+  }).join('')}</div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn ghost sm" data-act="anim-skip">Pular ⏭</button></div>`);
+  if (S.anim.started) return;
+  S.anim.started = true;
+  // monta os "votos": +1 (ou +pontos) por indicação e -1 por veto, embaralhados
+  const pos = rd.cands.reduce((n, id) => n + (rd.counts[id] || 0), 0);
+  const chunk = Math.max(1, Math.ceil(pos / 36));
+  const ev = [];
+  for (const id of rd.cands) {
+    let left = rd.counts[id] || 0;
+    while (left > 0) { const a = Math.min(chunk, left); ev.push([id, a]); left -= a; }
+    for (let i = 0; i < (rd.vetoes?.[id] || 0); i++) ev.push([id, -1]);
+  }
+  for (let i = ev.length - 1; i > 0; i--) { const j = randIndex(i + 1); [ev[i], ev[j]] = [ev[j], ev[i]]; }
+  const gap = Math.min(700, Math.max(280, 7000 / Math.max(1, ev.length)));
+  const key = S.anim.key;
+  let i = 0;
+  const finish = () => { if (S.anim?.key !== key) return; S.anim.playing = false; refresh(); };
+  const step = () => {
+    if (S.anim?.key !== key || !S.anim.playing) return;
+    if (i >= ev.length) { S.anim.timer = setTimeout(finish, 900); return; }
+    const [id, d] = ev[i++];
+    const row = document.querySelector(`#board .r[data-id="${CSS.escape(id)}"]`);
+    if (row) {
+      const c = row.querySelector('.c'), v = +c.dataset.v + d;
+      c.dataset.v = v; c.textContent = unitTxt(v, pts);
+      row.querySelector('.bar i').style.width = Math.round(Math.max(0, v) / max * 100) + '%';
+      row.classList.remove('bump', 'drop'); void row.offsetWidth; row.classList.add(d < 0 ? 'drop' : 'bump');
+    }
+    S.anim.timer = setTimeout(step, gap);
+  };
+  S.anim.timer = setTimeout(step, 700);
 }
 const KIND_LABEL = { geral: 'Votação', desempate: 'Desempate', minerva: 'Voto de minerva' };
 function historyHTML(skipLast) {
@@ -1096,7 +1222,7 @@ function historyHTML(skipLast) {
   return `<details class="hist" data-k="hist"><summary>Rodadas anteriores (${list.length})</summary>
     ${list.map((r, i) => `<h3 style="margin:14px 0 8px">${i + 1}. ${KIND_LABEL[r.kind] || 'Votação'}</h3>${resultsHTML(r)}`).join('')}</details>`;
 }
-function winnerCard(id, method) {
+function winnerCard(id, method, by = '') {
   const t = TH();
   const how = method === 'sorteio' ? 'Decidido no sorteio entre os empatados'
     : method === 'minerva' ? 'Decidido no voto de minerva'
@@ -1106,11 +1232,18 @@ function winnerCard(id, method) {
   return `<div class="winner">${cov ? coverImg(cov, 'wcov') : `<div class="art-big">${ico(S.room.theme, 44)}</div>`}
     <div class="kick" style="margin-top:12px">${esc(how)}</div>
     <div class="w">${esc(titleOf(id))}</div>${it?.note ? `<div class="muted">${esc(it.note)}</div>` : ''}
+    ${by ? `<div class="byline">🎭 Indicad${t.o} por <b>${esc(by)}</b></div>` : ''}
     ${it?.desc ? `<details class="syn" data-k="wsyn" style="text-align:left;max-width:560px;margin:12px auto 0"><summary>Sinopse</summary><p>${esc(it.desc)}</p></details>` : ''}</div>`;
 }
 function resultView() {
   const R = S.room, rd = curRound(), t = TH();
   if (!rd || !rd.totals) return tallyView();
+  const akey = `anim:${S.code}:${R.round}`;
+  if (S.anim?.key !== akey) {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    S.anim = { key: akey, playing: !reduce && seenOnce(akey) };
+  }
+  if (S.anim.playing) return suspenseView(rd);
   put('mine', 'empty', () => '');
   put('banner', ['result', R.round, R.winner, rd.voters], () => R.winner
     ? `<h2>Temos ${t.o === 'a' ? 'uma vencedora' : 'um vencedor'}!</h2><p>${plural(rd.voters, 'pessoa votou', 'pessoas votaram')} nesta rodada.</p>`
@@ -1138,17 +1271,141 @@ function resultView() {
 }
 
 /* ---------- FIM ---------- */
+// estrelas: média e quantidade das notas de um item da estante
+function rateStats(sid) {
+  const list = [...S.rates.values()].filter(r => r.sid === sid && r.stars >= 1 && r.stars <= 5);
+  const avg = list.length ? list.reduce((a, r) => a + r.stars, 0) / list.length : 0;
+  return { list, n: list.length, avg };
+}
+const fmtAvg = a => a.toFixed(1).replace('.', ',');
+const starsTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+// quem indicou cada indicação (só depois que o host revela, no fim da sessão)
+function revealedBy() {
+  const R = S.room;
+  if (!(R.status === 'done' && R.reveal === R.round && S.revealKey === `reveal:${S.code}:${R.round}` && S.revealMap)) return null;
+  if (S.revealPlaying) return null; // não estraga o suspense enquanto a animação roda
+  return new Map([...S.revealMap].map(([item, k]) => [item, S.nicks.has(k) ? nickOf(k) : 'alguém que saiu']));
+}
 function finalHTML() {
   const R = S.room, rd = (R.rounds || []).filter(r => r.totals).at(-1);
   if (!R.winner || !rd) return '<div class="empty">Sessão encerrada sem resultado.</div>';
-  return winnerCard(R.winner, R.method) +
-    `<div class="section-h"><h3>Resultado final</h3><span class="small muted">sem mostrar quem votou</span></div>` +
-    resultsHTML(rd) + historyHTML(true);
+  const by = revealedBy(), st = rateStats(R.winner), mine = S.rates.get(`${R.winner}_${S.myK}`);
+  const rate = S.shelf.has(R.winner) ? `<div class="box rate-cta"><div style="flex:1;min-width:0"><b>⭐ O que vocês acharam?</b>
+      <div class="small muted">${st.n ? `Média <b>${fmtAvg(st.avg)}</b> · ${plural(st.n, 'nota', 'notas')}` : 'Ninguém deu nota ainda.'}${mine ? ` · sua nota: ${starsTxt(mine.stars)}` : ''}</div></div>
+      <button class="btn sm" data-act="shelf-open" data-id="${esc(R.winner)}">${mine ? 'Ver notas' : 'Dar minha nota'}</button></div>` : '';
+  return winnerCard(R.winner, R.method, by?.get(R.winner) || '') + rate +
+    `<div class="section-h"><h3>Resultado final</h3><span class="small muted">${by ? 'agora com quem indicou' : 'sem mostrar quem votou'}</span></div>` +
+    resultsHTML(rd, by) + historyHTML(true);
 }
 function finalView() {
-  put('banner', ['done'], () => `<h2>Sessão encerrada</h2><p>Escolha feita! ${isHost() ? 'Você pode começar uma nova sessão nesta mesma sala.' : ''}</p>`);
+  const R = S.room;
+  put('banner', ['done', R.reveal === R.round], () => `<h2>Sessão encerrada</h2><p>Escolha feita! ${isHost() ? 'Você pode começar uma nova sessão nesta mesma sala.' : ''}</p>`);
   put('mine', 'empty', () => '');
-  put('board', ['done', S.room.winner, S.room.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length)], finalHTML);
+  const by = revealedBy(), st = rateStats(R.winner);
+  put('board', ['done', R.winner, R.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length), by && [...by], st.n, st.avg, S.rates.get(`${R.winner}_${S.myK}`)?.stars, S.shelf.has(R.winner)], finalHTML);
+}
+
+/* ---------- progresso de leitura (no fim da sessão, enquanto a galera lê) ---------- */
+const PROG = {
+  livros: { h: '📖 Progresso da leitura', fim: 'Terminei', ph: 'Ex.: cap. 12' },
+  series: { h: '📺 Onde cada um parou', fim: 'Terminei', ph: 'Ex.: T2 E5' },
+  jogos: { h: '🎮 Progresso no jogo', fim: 'Zerei', ph: 'Ex.: fase 7' },
+};
+const myProg = () => { const p = S.prog.get(S.myK); return p && p.sid === S.room?.winner ? p : null; };
+function progView() {
+  const R = S.room, P = PROG[R.theme];
+  const show = !!(R.status === 'done' && P && R.winner && S.shelf.has(R.winner));
+  put('prog', [show, R.theme, R.winner], () => !show ? '' : `<div class="box prog" style="margin-top:16px">
+    <h3 style="margin:0 0 2px">${P.h}</h3><p class="small muted" style="margin:0 0 10px">Marque onde você parou em <b>${esc(titleOf(R.winner))}</b>.</p>
+    <div id="prog-me"></div><div id="prog-list"></div></div>`);
+  if (!show) return;
+  const my = myProg();
+  put('prog-me', [my?.pct, my?.note], () => `<div class="pct-row">${[0, 25, 50, 75, 100].map(p => `<button class="chip ${my?.pct === p ? 'on' : ''}" data-act="prog-pct" data-p="${p}" aria-pressed="${my?.pct === p}">${p === 100 ? '✓ ' + P.fim : p + '%'}</button>`).join('')}</div>
+    <form class="row" data-form="prog" autocomplete="off" style="margin-top:8px"><input id="p-note" maxlength="40" placeholder="${esc(P.ph)}" value="${esc(my?.note || '')}" aria-label="Onde você parou" style="flex:1;min-width:0"><button class="btn soft sm">Salvar</button></form>`);
+  const list = [...S.nicks.entries()].map(([k, n]) => { const p = S.prog.get(k); return { k, nick: n.nick, p: p && p.sid === R.winner ? p : null }; })
+    .sort((a, b) => ((b.p?.pct ?? -1) - (a.p?.pct ?? -1)) || a.nick.localeCompare(b.nick));
+  put('prog-list', list.map(x => [x.k, x.nick, x.p?.pct, x.p?.note]), () => `<div class="plist">${list.map(x => `<div class="pr">
+    <span class="pn">${esc(x.nick)}${x.k === S.myK ? ' (você)' : ''}</span><span class="pv">${x.p ? (x.p.pct === 100 ? '✓ ' + P.fim : x.p.pct + '%') : '—'}</span>
+    <div class="pbar"><i style="width:${x.p?.pct || 0}%"></i></div>${x.p?.note ? `<span class="pnote">${esc(x.p.note)}</span>` : ''}</div>`).join('')}</div>`);
+}
+async function saveProg(pct, note) {
+  const R = S.room;
+  if (R.status !== 'done' || !R.winner) return;
+  const clean = cleanText(note, 40);
+  await setDoc(rref('prog', S.myK), { sid: R.winner, pct, note: clean, at: serverTimestamp() });
+}
+
+/* ---------- revelar quem indicou ---------- */
+function revealCheck() {
+  const R = S.room;
+  if (!(R.status === 'done' && R.reveal === R.round)) return;
+  const key = `reveal:${S.code}:${R.round}`;
+  if (S.revealKey === key) return;
+  S.revealKey = key; S.revealMap = null;
+  getDocs(rcol('secret')).then(qs => {
+    if (S.revealKey !== key) return;
+    const m = new Map();
+    qs.forEach(d => { const it = d.data().item; if (it) m.set(it, d.id); });
+    S.revealMap = m;
+    if (seenOnce(key)) playReveal();
+    refresh();
+  }).catch(e => console.error('reveal', e));
+}
+function playReveal() {
+  const R = S.room, t = TH();
+  S.revealPlaying = false;
+  const by = revealedBy();
+  if (!by) return;
+  S.revealPlaying = true;
+  const last = (R.rounds || []).filter(r => r.totals).at(-1);
+  const first = (R.rounds || []).find(r => r.totals);
+  const all = (R.rounds?.[0]?.cands || [...S.items.keys()]).filter(id => S.items.has(id));
+  const score = id => (last?.totals?.[id] ?? first?.totals?.[id] ?? -Infinity);
+  // do menos votado pro mais votado; o vencedor por último
+  const order = all.slice().sort((a, b) => (a === R.winner) - (b === R.winner) || score(a) - score(b) || titleOf(a).localeCompare(titleOf(b)));
+  document.querySelector('.rev-ov')?.remove();
+  const ov = document.createElement('div');
+  ov.className = 'rev-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Quem indicou');
+  ov.innerHTML = `<div class="rev"><h2>🎭 Quem indicou?</h2><div class="rev-list" aria-live="polite"></div>
+    <div class="row rev-act"><button class="btn ghost sm" data-x="skip">Pular</button></div></div>`;
+  document.body.appendChild(ov);
+  const listEl = ov.querySelector('.rev-list');
+  const timers = [];
+  const rowHTML = (id, shown) => {
+    const win = id === R.winner, it = S.items.get(id);
+    const cov = coverImg(it?.cover, 'rev-cov') || `<span class="rev-cov ph" style="--h:${hue(id + (it?.title || ''))}">${esc((titleOf(id).trim()[0] || '?').toUpperCase())}</span>`;
+    const who = shown ? `<span class="pop">indicad${t.o} por <b>${esc(by.get(id) || 'alguém que saiu')}</b></span>` : '<span class="dots" aria-label="revelando"><i></i><i></i><i></i></span>';
+    return `<div class="rev-row ${win ? 'win' : ''}">${cov}<div class="rev-txt"><b>${esc(titleOf(id))}</b><span class="rev-who">${who}</span></div>${win ? '<span class="rev-crown" aria-hidden="true">👑</span>' : ''}</div>`;
+  };
+  let i = 0, ended = false;
+  const end = () => {
+    if (ended) return; ended = true;
+    timers.forEach(clearTimeout);
+    const skipped = i < order.length;
+    if (skipped) listEl.classList.add('static');
+    listEl.innerHTML = order.map(id => rowHTML(id, true)).join('');
+    S.revealPlaying = false; refresh();
+    ov.querySelector('.rev-act').innerHTML = '<button class="btn" data-x="close">Fechar</button>';
+  };
+  const step = () => {
+    if (ended) return;
+    if (i >= order.length) return end();
+    const id = order[i], win = id === R.winner;
+    listEl.insertAdjacentHTML('beforeend', rowHTML(id, false));
+    const row = listEl.lastElementChild;
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    timers.push(setTimeout(() => {
+      row.outerHTML = rowHTML(id, true);
+      i++;
+      timers.push(setTimeout(step, win ? 500 : 800));
+    }, win ? 2300 : 1400));
+  };
+  ov.addEventListener('click', e => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (x === 'skip') end();
+    if (x === 'close') { timers.forEach(clearTimeout); ov.remove(); if (S.revealPlaying) { S.revealPlaying = false; refresh(); } }
+  });
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) end(); else step();
 }
 
 /* ---------- participantes ---------- */
@@ -1165,7 +1422,8 @@ function hostView() {
   if (!isHost()) return put('host', 'empty', () => '');
   const cr = curRound(), nItems = S.items.size;
   const notVoted = R.status === 'voting' ? eligibleKeys().filter(k => S.voted.get(k) !== R.round).length : 0;
-  const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals, R.mode, R.deadline?.toMillis?.(), notVoted > 0, !!PUSH];
+  const sig = ['host', R.status, R.round, R.winner, nItems >= 2, R.name, R.theme, cr?.L?.length, cr?.kind, !!cr?.totals, R.mode, R.deadline?.toMillis?.(), notVoted > 0, !!PUSH, !!R.veto, R.blur || 'off', R.reveal ?? null, !!S.anim?.playing];
+  if (R.status === 'result' && S.anim?.playing) return put('host', 'anim', () => ''); // não estraga o suspense
   setTimeout(() => { const n = document.getElementById('poke-n'); if (n) n.textContent = notVoted; }, 0);
   put('host', sig, () => hostMainHTML());
   function hostMainHTML() {
@@ -1176,6 +1434,11 @@ function hostView() {
           <label>Nome da sala<input id="s-name" maxlength="60" value="${esc(R.name)}" required></label>
           <label>Tema<select id="s-theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${k === R.theme ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
           <label>Como votar<select id="s-mode">${modeOptions(R.mode || 'single')}</select></label>
+          <label class="check"><input type="checkbox" id="s-veto" ${R.veto ? 'checked' : ''}><span><b>Permitir veto</b><span class="hint">Cada pessoa pode vetar 1 ${esc(TH().um)}. O veto conta −1 voto na apuração.</span></span></label>
+          <label>Indicações escondidas até a votação<select id="s-blur">
+            <option value="off" ${(R.blur || 'off') === 'off' ? 'selected' : ''}>Não: todo mundo vê</option>
+            <option value="nohost" ${R.blur === 'nohost' ? 'selected' : ''}>Sim, menos pro host</option>
+            <option value="all" ${R.blur === 'all' ? 'selected' : ''}>Sim, pra todo mundo (até o host)</option></select></label>
           <button class="btn soft">Salvar</button></form></details>
         <div class="hostbar">${lbl}
         <label class="dlrow">Prazo pra votar ${deadlineSelect()}</label>
@@ -1200,7 +1463,9 @@ function hostView() {
         <button class="btn ghost block" data-act="draw">Sortear entre os empatados</button></div>`;
     }
     if (R.status === 'done') {
-      return `<div class="hostbar">${lbl}<button class="btn soft block" data-act="reset">Nova sessão nesta sala</button></div>`;
+      const rev = R.reveal === R.round;
+      return `<div class="hostbar">${lbl}${R.winner && !rev ? '<button class="btn block" data-act="reveal">🎭 Revelar quem indicou</button>' : ''}
+        <button class="btn soft block" data-act="reset">Nova sessão nesta sala</button></div>`;
     }
     return '';
   }
@@ -1248,19 +1513,38 @@ async function vote(id) {
     if (list.length >= 3) return toast(vm === 'rank' ? 'Seu ranking já tem 3. Toque num deles pra tirar.' : 'Você já marcou 3. Desmarque um pra trocar.');
     list = [...list, id];
   }
-  const b = writeBatch(db);
-  if (!list.length) {
-    b.delete(rref('ballots', S.myK));
-    b.delete(rref('voted', S.myK));
-  } else {
-    b.set(rref('ballots', S.myK), vm === 'single' ? { item: list[0], r: R.round } : { items: list, r: R.round });
-    b.set(rref('voted', S.myK), { r: R.round });
-  }
-  const p = b.commit();
+  let veto = myVeto();
+  if (veto === id) veto = null; // votar numa vetada tira o veto
+  const p = writeBallot(list, veto);
   if (vm === 'single') toast(`Voto registrado: ${titleOf(id)}`);
   else if (!list.length) toast('Voto removido.');
   else if (vm === 'rank') toast(list.map((x, i) => `${i + 1}º ${titleOf(x)}`).join(' · '));
   else toast(`Marcados: ${list.length} de 3`);
+  await p;
+}
+
+function writeBallot(list, veto) {
+  const R = S.room, vm = vmodeNow(), b = writeBatch(db);
+  if (!list.length && !veto) {
+    b.delete(rref('ballots', S.myK));
+    b.delete(rref('voted', S.myK));
+  } else {
+    const data = vm === 'single' ? (list.length ? { item: list[0], r: R.round } : { r: R.round }) : { items: list, r: R.round };
+    if (veto) data.veto = veto;
+    b.set(rref('ballots', S.myK), data);
+    b.set(rref('voted', S.myK), { r: R.round });
+  }
+  return b.commit();
+}
+async function vetoItem(id) {
+  const R = S.room;
+  if (R.status !== 'voting' || !vetoOn()) return;
+  if (R.elig && !R.elig.includes(S.myK)) return;
+  if (id === (myItem() || S.secret?.item)) return toast('Você não pode vetar a sua indicação.');
+  const veto = myVeto() === id ? null : id;
+  const list = myVotes().filter(x => x !== veto); // vetar uma que você votou tira o voto dela
+  const p = writeBallot(list, veto);
+  toast(veto ? `Veto registrado: ${titleOf(id)} (−1 voto)` : 'Veto removido.');
   await p;
 }
 
@@ -1274,7 +1558,7 @@ async function hostAction(act) {
     const round = R.round + 1;
     const vm = R.mode || 'single';
     const deadline = readDeadline();
-    await updateDoc(rref(), { status: 'voting', round, cands, elig: null, vmode: vm, deadline, rounds: [{ r: round, kind: 'geral', cands, elig: null, base: null, vmode: vm, unit: vm === 'rank' ? 'pts' : 'votos' }], winner: null, method: null });
+    await updateDoc(rref(), { status: 'voting', round, cands, elig: null, vmode: vm, deadline, rounds: [{ r: round, kind: 'geral', cands, elig: null, base: null, vmode: vm, unit: vm === 'rank' ? 'pts' : 'votos', veto: !!R.veto }], winner: null, method: null });
   } else if (act === 'set-deadline') {
     const deadline = readDeadline();
     await updateDoc(rref(), { deadline });
@@ -1302,11 +1586,11 @@ async function hostAction(act) {
   } else if (act === 'minerva') {
     const base = Object.fromEntries(cr.tied.map(c => [c, cr.totals[c]]));
     const round = R.round + 1;
-    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: cr.L, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'minerva', cands: cr.tied, elig: cr.L, base, vmode: 'single', unit: cr.unit || 'votos' }], winner: null, method: null });
+    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: cr.L, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'minerva', cands: cr.tied, elig: cr.L, base, vmode: 'single', unit: cr.unit || 'votos', veto: false }], winner: null, method: null });
     pushNotify({ type: 'minerva' });
   } else if (act === 'revote') {
     const round = R.round + 1;
-    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: null, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'desempate', cands: cr.tied, elig: null, base: null, vmode: 'single', unit: 'votos' }], winner: null, method: null });
+    await updateDoc(rref(), { status: 'voting', round, cands: cr.tied, elig: null, vmode: 'single', deadline: null, rounds: [...R.rounds, { r: round, kind: 'desempate', cands: cr.tied, elig: null, base: null, vmode: 'single', unit: 'votos', veto: !!R.veto }], winner: null, method: null });
   } else if (act === 'draw') {
     if (!await ask('Sortear o vencedor?', 'O sistema escolhe aleatoriamente um dos empatados.', 'Sortear')) return;
     const pick = cr.tied[randIndex(cr.tied.length)];
@@ -1321,10 +1605,20 @@ async function hostAction(act) {
     b.set(rref('shelf', R.winner), { title: w.title || titleOf(R.winner), note: w.note || '', cover: cleanCover(w.cover), desc: String(w.desc || '').slice(0, 2000), method: String(R.method || '').slice(0, 20), at: serverTimestamp() });
     try { await b.commit(); }
     catch (err) { if (err.code !== 'permission-denied') throw err; await updateDoc(rref(), { status: 'done' }); }
+  } else if (act === 'reveal') {
+    const t = TH();
+    if (!await ask('Revelar quem indicou?', `Todo mundo vai ver quem indicou cada ${t.um}, com suspense. Não dá pra esconder de novo.`, 'Revelar')) return;
+    await updateDoc(rref(), { reveal: R.round });
+    // anota na estante quem indicou o vencedor
+    try {
+      const qs = await getDocs(rcol('secret'));
+      const owner = qs.docs.find(d => d.data().item === R.winner)?.id;
+      if (owner && S.shelf.has(R.winner)) await updateDoc(rref('shelf', R.winner), { by: nickOf(owner).slice(0, 24) });
+    } catch (e) { console.error('shelf by', e); }
   } else if (act === 'reset') {
     if (!await ask('Começar uma nova sessão?', 'As indicações e os resultados atuais serão apagados. As pessoas continuam na sala.', 'Nova sessão', true)) return;
     const b = writeBatch(db);
-    b.update(rref(), { status: 'lobby', cands: [], elig: null, rounds: [], winner: null, method: null, deadline: null, meet: null, vmode: R.mode || 'single' });
+    b.update(rref(), { status: 'lobby', cands: [], elig: null, rounds: [], winner: null, method: null, deadline: null, meet: null, vmode: R.mode || 'single', reveal: null });
     for (const id of S.items.keys()) b.delete(rref('items', id));
     await b.commit();
   }
@@ -1361,7 +1655,7 @@ async function purgeRoom(code, R) {
   if (R.status !== 'deleting') await updateDoc(roomRef(code), { status: 'deleting' });
   const nicks = (await getDocs(roomCol(code, 'nicks'))).docs.map(d => ({ k: d.id, uid: d.data().uid }));
   const refs = [];
-  for (const col of ['items', 'disq', 'shelf', 'voted', 'reads']) {
+  for (const col of ['items', 'disq', 'shelf', 'voted', 'reads', 'rates', 'prog']) {
     try { (await getDocs(roomCol(code, col))).forEach(d => refs.push(d.ref)); } catch {}
   }
   for (const { k, uid } of nicks) {
@@ -1394,7 +1688,8 @@ async function leaveRoom(code, k, R, newHostK = null) {
     const it = sec?.exists() ? sec.data().item : null;
     if (it && (await getDoc(roomRef(code, 'items', it))).exists()) b.delete(roomRef(code, 'items', it));
   }
-  for (const p of [['secret', k], ['reads', k], ['ballots', k], ['voted', k], ['pins', k], ['uids', S.uid], ['proofs', S.uid], ['nicks', k]]) b.delete(roomRef(code, ...p));
+  try { (await getDocs(query(roomCol(code, 'rates'), where('k', '==', k)))).forEach(d => b.delete(d.ref)); } catch {}
+  for (const p of [['secret', k], ['reads', k], ['ballots', k], ['voted', k], ['prog', k], ['pins', k], ['uids', S.uid], ['proofs', S.uid], ['nicks', k]]) b.delete(roomRef(code, ...p));
   await b.commit();
   removeRecent(code);
   if (newHostK && PUSH) fetch(PUSH + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: code, type: 'host' }) }).catch(() => {});
@@ -1498,6 +1793,9 @@ app.addEventListener('click', e => {
     if (el.getAttribute('aria-disabled') === 'true') return;
     vote(el.dataset.id).catch(err => toast(errMsg(err))); return;
   }
+  if (act === 'veto') { e.stopPropagation(); vetoItem(el.dataset.id).catch(err => toast(errMsg(err))); return; }
+  if (act === 'anim-skip') { if (S.anim) { clearTimeout(S.anim.timer); S.anim.playing = false; } update(); return; }
+  if (act === 'prog-pct') { saveProg(+el.dataset.p, $('#p-note')?.value ?? myProg()?.note ?? '').then(() => toast('Progresso salvo!')).catch(err => toast(errMsg(err))); return; }
   if (act === 'pick') { pickSuggestion(+el.dataset.i); return; }
   if (act === 'sugg-close') { hideSugg(); $('#n-note')?.focus(); return; }
   if (act === 'cov-rm') { setCover(''); return; }
@@ -1508,7 +1806,9 @@ app.addEventListener('click', e => {
     guarded(null, async () => {
       const x = S.shelf.get(el.dataset.id);
       if (!await ask('Tirar da estante?', `"${x?.title || ''}" sai da estante do clube.`, 'Tirar', true)) return;
-      const b = writeBatch(db); b.delete(rref('shelf', el.dataset.id)); await b.commit();
+      const b = writeBatch(db); b.delete(rref('shelf', el.dataset.id));
+      for (const [rid, r] of S.rates) if (r.sid === el.dataset.id) b.delete(rref('rates', rid));
+      await b.commit();
     });
     return;
   }
@@ -1556,7 +1856,7 @@ app.addEventListener('click', e => {
   }
   if (act === 'install') { doInstall(); return; }
   if (act === 'notif-no') { try { localStorage.setItem('votai:notif-off', '1'); } catch {} update(); return; }
-  if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset', 'set-deadline', 'poke'].includes(act)) guarded(el, () => hostAction(act));
+  if (['open', 'close', 'cancel', 'minerva', 'revote', 'draw', 'finish', 'reset', 'set-deadline', 'poke', 'reveal'].includes(act)) guarded(el, () => hostAction(act));
 });
 
 app.addEventListener('change', e => {
@@ -1611,12 +1911,18 @@ app.addEventListener('submit', e => {
     });
     return;
   }
+  if (kind === 'prog') {
+    guarded(btn, async () => { await saveProg(myProg()?.pct ?? 0, $('#p-note').value); toast('Progresso salvo!'); });
+    return;
+  }
   if (kind === 'settings') {
     guarded(btn, async () => {
       const name = cleanText($('#s-name').value, 60), theme = $('#s-theme').value, mode = $('#s-mode').value;
+      const veto = !!$('#s-veto')?.checked, blur = $('#s-blur')?.value || 'off';
       if (!name) throw new UserErr('Dá um nome pra sala.');
       if (!MODES[mode]) throw new UserErr('Escolha como votar.');
-      await updateDoc(rref(), { name, theme, mode, vmode: mode });
+      if (!['off', 'all', 'nohost'].includes(blur)) throw new UserErr('Escolha se as indicações ficam escondidas.');
+      await updateDoc(rref(), { name, theme, mode, vmode: mode, veto, blur });
       toast('Sala atualizada.');
     });
   }
