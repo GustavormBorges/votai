@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=13';
+import * as CFG from './config.js?v=14';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -76,7 +76,7 @@ const ico = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" 
 
 // seen: [botão, "fulano já ___", "fulanos já ___"]
 const THEMES = {
-  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#2a1d14', seen: ['Já li', 'já leu', 'já leram'] },
+  livros:  { label: 'Livros',  um: 'livro',   uns: 'livros',   o: 'o', field: 'Título do livro', note: 'Autor', ex: 'O Príncipe', exNote: 'Maquiavel', ask: 'Qual vai ser o próximo livro?', layout: 'shelf', bg: '#ede2c9', seen: ['Já li', 'já leu', 'já leram'] },
   filmes:  { label: 'Filmes',  um: 'filme',   uns: 'filmes',   o: 'o', field: 'Nome do filme', note: 'Diretor ou ano', ex: 'Cidade de Deus', exNote: '2002', ask: 'Qual filme a gente vê?', layout: 'posters', bg: '#0d0b0c', seen: ['Já vi', 'já viu', 'já viram'] },
   series:  { label: 'Séries',  um: 'série',   uns: 'séries',   o: 'a', field: 'Nome da série', note: 'Plataforma', ex: 'Dark', exNote: 'Netflix', ask: 'Qual série a gente começa?', layout: 'posters', bg: '#0b1324', seen: ['Já vi', 'já viu', 'já viram'] },
   jogos:   { label: 'Jogos',   um: 'jogo',    uns: 'jogos',    o: 'o', field: 'Nome do jogo', note: 'Plataforma', ex: 'Stardew Valley', exNote: 'PC', ask: 'Qual jogo a gente joga?', layout: 'pixel', bg: '#11151a', seen: ['Já joguei', 'já jogou', 'já jogaram'] },
@@ -498,6 +498,8 @@ function coverImg(url, cls = 'cov') {
 function synHTML(desc, key = '') {
   return desc ? `<details class="syn" data-k="syn-${esc(key)}"><summary>Sinopse</summary><p>${esc(desc)}</p></details>` : '';
 }
+// cores de encadernação clássica pros livros sem capa
+const BOOK_COLORS = ['#7d2626', '#1f3b63', '#2e5040', '#8c5a1c', '#4d2c52', '#2b5b5c', '#5c3b1e'];
 function candHTML(id, it, i, opts = {}) {
   const h = hue(id + it.title);
   const [w, j] = STAGGER[i % STAGGER.length];
@@ -510,7 +512,7 @@ function candHTML(id, it, i, opts = {}) {
     ${opts.tag ? `<span class="tag">${esc(opts.tag)}</span>` : ''}
     ${opts.rm ? `<button class="x" data-act="rm" data-id="${esc(id)}" aria-label="Remover indicação">${ico('x', 18)}</button>` : ''}`;
   const cov = cleanCover(it.cover);
-  const style = `--h:${h};--w:${w};--j:${j}` + (cov ? `;--cov:url('${esc(cov)}')` : '');
+  const style = `--h:${h};--w:${w};--j:${j};--bk:${BOOK_COLORS[i % BOOK_COLORS.length]}` + (cov ? `;--cov:url('${esc(cov)}')` : '');
   if (opts.button) {
     return `<div class="${cls}" style="${style}" role="button" tabindex="${opts.disabled ? -1 : 0}" data-act="vote" data-id="${esc(id)}" aria-disabled="${!!opts.disabled}" aria-pressed="${!!opts.voted}">${inner}</div>`;
   }
