@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=18';
+import * as CFG from './config.js?v=19';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -644,6 +644,7 @@ function lobbyView() {
       <div id="sugg" class="sugg" role="listbox" hidden></div>
       <div id="n-covbox" class="covbox" ${cov ? '' : 'hidden'}><span id="n-covimg">${coverImg(cov, 'pcov')}</span><button type="button" class="btn ghost sm" data-act="cov-rm">Remover capa</button></div>
       <input type="hidden" id="n-cover" value="${esc(cov)}">
+      <input type="hidden" id="n-pages" value="${mineIt?.pages || ''}">
       <label>${esc(t.note)} <span class="hint">opcional</span><input id="n-note" maxlength="120" placeholder="${t.exNote ? 'Ex.: ' + esc(t.exNote) : ''}" value="${esc(mineIt?.note || '')}"></label>
       <label>Sinopse <span class="hint">vem preenchida quando dá; edite à vontade e conte por que você indica</span>
         <textarea id="n-desc" maxlength="2000" rows="4" placeholder="Do que se trata e por que vale a pena…">${esc(mineIt?.desc || '')}</textarea></label>
@@ -952,6 +953,8 @@ function uniq(list) {
   const seen = new Set();
   return list.filter(x => { const k = norm(x.title) + '|' + norm(x.note); if (!x.title || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
 }
+// número de páginas (0 = não sabe)
+const cleanPages = n => { n = Math.round(Number(n) || 0); return n > 0 && n <= 20000 ? n : 0; };
 async function searchGoogleBooks(q, key) {
   const j = await fetchJSON(`https://www.googleapis.com/books/v1/volumes?q=${enc(q)}&maxResults=10&printType=books${key ? '&key=' + enc(key) : ''}`);
   return uniq((j.items || []).map(it => {
@@ -962,16 +965,18 @@ async function searchGoogleBooks(q, key) {
       note: cleanText([(v.authors || []).join(', '), year].filter(Boolean).join(' · '), 120),
       cover: cleanCover((v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '').replace('&edge=curl', '')),
       desc: String(v.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000),
+      pages: cleanPages(v.pageCount),
     };
   }));
 }
 async function searchOpenLibrary(q) {
-  const j = await fetchJSON(`https://openlibrary.org/search.json?q=${enc(q)}&limit=10&fields=title,author_name,cover_i,first_publish_year`);
+  const j = await fetchJSON(`https://openlibrary.org/search.json?q=${enc(q)}&limit=10&fields=title,author_name,cover_i,first_publish_year,number_of_pages_median`);
   return uniq((j.docs || []).map(d => ({
     title: cleanText(d.title, 120),
     note: cleanText([(d.author_name || []).slice(0, 2).join(', '), d.first_publish_year].filter(Boolean).join(' · '), 120),
     cover: d.cover_i ? cleanCover(`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`) : '',
     desc: '',
+    pages: cleanPages(d.number_of_pages_median),
   })));
 }
 async function searchITunes(q) {
@@ -997,7 +1002,7 @@ async function searchWikipedia(q, hint) {
 }
 function mockSearch(q) {
   return Promise.resolve([
-    { title: q + ' (edição de teste)', note: 'Autor Teste · 2001', cover: 'https://covers.openlibrary.org/b/id/1-M.jpg', desc: 'Sinopse automática de teste para ' + q + '.' },
+    { title: q + ' (edição de teste)', note: 'Autor Teste · 2001', cover: 'https://covers.openlibrary.org/b/id/1-M.jpg', desc: 'Sinopse automática de teste para ' + q + '.', pages: 320 },
     { title: q + ' volume 2', note: 'Outro Autor', cover: '', desc: '' },
   ]);
 }
@@ -1052,6 +1057,7 @@ function pickSuggestion(i) {
   const x = suggList[i]; if (!x) return;
   $('#n-title').value = x.title;
   if (x.note) $('#n-note').value = x.note;
+  const pg = $('#n-pages'); if (pg) pg.value = x.pages || '';
   setCover(x.cover);
   const d = $('#n-desc');
   const canFill = () => d && d.isConnected && (!d.value.trim() || d.dataset.auto === '1');
@@ -1470,35 +1476,75 @@ function finalView() {
   put('board', ['done', R.winner, R.rounds, [...S.items.entries()].map(([k, v]) => k + (v.cover || '') + (v.desc || '').length), by && [...by], st.n, st.avg, S.rates.get(`${R.winner}_${S.myK}`)?.stars, S.shelf.has(R.winner), avSig()], finalHTML);
 }
 
-/* ---------- progresso de leitura (no fim da sessão, enquanto a galera lê) ---------- */
+/* ---------- progresso de leitura (no fim da sessão, enquanto a galera lê) ----------
+   cada um diz onde está e quanto tem ("página 87 de 320") e a porcentagem sai sozinha */
+const PROG_UNITS = {
+  pag: { label: 'Página', short: 'pág.', tot: 'páginas', q: 'Quantas páginas' },
+  cap: { label: 'Capítulo', short: 'cap.', tot: 'capítulos', q: 'Quantos capítulos' },
+  ep: { label: 'Episódio', short: 'ep.', tot: 'episódios', q: 'Quantos episódios' },
+  fase: { label: 'Fase', short: 'fase', tot: 'fases', q: 'Quantas fases' },
+  pct: { label: '%', short: '', tot: '' },
+};
 const PROG = {
-  livros: { h: '📖 Progresso da leitura', fim: 'Terminei', ph: 'Ex.: cap. 12' },
-  series: { h: '📺 Onde cada um parou', fim: 'Terminei', ph: 'Ex.: T2 E5' },
-  jogos: { h: '🎮 Progresso no jogo', fim: 'Zerei', ph: 'Ex.: fase 7' },
+  livros: { h: '📖 Progresso da leitura', fim: 'Terminei', units: ['pag', 'cap', 'pct'], ask: 'Onde você está' },
+  series: { h: '📺 Onde cada um parou', fim: 'Terminei', units: ['ep', 'pct'], ask: 'Em que episódio você está' },
+  jogos: { h: '🎮 Progresso no jogo', fim: 'Zerei', units: ['fase', 'pct'], ask: 'Onde você está' },
 };
 const myProg = () => { const p = S.prog.get(S.myK); return p && p.sid === S.room?.winner ? p : null; };
+// texto do progresso de alguém: "pág. 87 de 320", "45%", "✓ Terminei"
+function progText(p, P) {
+  if (!p) return '—';
+  if (p.pct === 100) return '✓ ' + P.fim;
+  const u = PROG_UNITS[p.unit];
+  if (u && p.unit !== 'pct') return `${u.short} ${p.cur} de ${p.tot}`;
+  return '';
+}
 function progView() {
   const R = S.room, P = PROG[R.theme];
   const show = !!(R.status === 'done' && P && R.winner && S.shelf.has(R.winner));
   put('prog', [show, R.theme, R.winner], () => !show ? '' : `<div class="box prog" style="margin-top:16px">
-    <h3 style="margin:0 0 2px">${P.h}</h3><p class="small muted" style="margin:0 0 10px">Marque onde você parou em <b>${esc(titleOf(R.winner))}</b>.</p>
+    <h3 style="margin:0 0 2px">${P.h}</h3><p class="small muted" style="margin:0 0 10px">${esc(P.ask)} em <b>${esc(titleOf(R.winner))}</b>? A porcentagem sai sozinha.</p>
     <div id="prog-me"></div><div id="prog-list"></div></div>`);
   if (!show) return;
-  const my = myProg();
-  put('prog-me', [my?.pct, my?.note], () => `<div class="pct-row">${[0, 25, 50, 75, 100].map(p => `<button class="chip ${my?.pct === p ? 'on' : ''}" data-act="prog-pct" data-p="${p}" aria-pressed="${my?.pct === p}">${p === 100 ? '✓ ' + P.fim : p + '%'}</button>`).join('')}</div>
-    <form class="row" data-form="prog" autocomplete="off" style="margin-top:8px"><input id="p-note" maxlength="40" placeholder="${esc(P.ph)}" value="${esc(my?.note || '')}" aria-label="Onde você parou" style="flex:1;min-width:0"><button class="btn soft sm">Salvar</button></form>`);
+  const my = myProg(), book = S.shelf.get(R.winner);
+  if (!S.progUnit || !P.units.includes(S.progUnit)) S.progUnit = (my?.unit && P.units.includes(my.unit)) ? my.unit : P.units[0];
+  const unit = S.progUnit, U = PROG_UNITS[unit];
+  // total sugerido: o que você já salvou nessa unidade, ou as páginas do livro
+  const tot = unit === 'pct' ? 100 : (my?.unit === unit && my.tot) ? my.tot : (unit === 'pag' && book?.pages) ? book.pages : '';
+  const cur = my?.unit === unit ? my.cur : (unit === 'pct' && my && !my.unit) ? my.pct : '';
+  put('prog-me', [unit, my?.unit, my?.cur, my?.tot, my?.pct, book?.pages], () => `
+    <div class="pct-row" role="group" aria-label="Marcar por">${P.units.map(u => `<button type="button" class="chip ${u === unit ? 'on' : ''}" data-act="prog-unit" data-u="${u}" aria-pressed="${u === unit}">${u === 'pct' ? 'Porcentagem' : PROG_UNITS[u].label}</button>`).join('')}</div>
+    <form class="prog-form" data-form="prog" autocomplete="off" novalidate>
+      ${unit === 'pct'
+        ? `<label class="pf"><span>Estou em</span><input id="p-cur" type="number" inputmode="numeric" min="0" max="100" value="${cur === '' ? '' : cur}" placeholder="45" aria-label="Porcentagem"><span>%</span></label>`
+        : `<label class="pf"><span>${esc(U.label)}</span><input id="p-cur" type="number" inputmode="numeric" min="0" value="${cur === '' ? '' : cur}" placeholder="${unit === 'pag' ? '87' : '5'}" aria-label="${esc(U.label)} atual"><span>de</span><input id="p-tot" type="number" inputmode="numeric" min="1" value="${tot}" placeholder="${unit === 'pag' ? '320' : '22'}" aria-label="Total de ${esc(U.tot)}"></label>
+           ${unit === 'pag' && book?.pages ? `<p class="small muted" style="margin:0">O livro tem ${book.pages} páginas na edição da sugestão. Se a sua for diferente, é só trocar.</p>` : ''}`}
+      <p class="err" id="p-err"></p>
+      <div class="row"><button class="btn sm" style="flex:1">Salvar</button><button type="button" class="btn soft sm" data-act="prog-done">✓ ${esc(P.fim)}</button></div>
+    </form>`);
   const list = [...S.nicks.entries()].map(([k, n]) => { const p = S.prog.get(k); return { k, nick: n.nick, p: p && p.sid === R.winner ? p : null }; })
     .sort((a, b) => ((b.p?.pct ?? -1) - (a.p?.pct ?? -1)) || a.nick.localeCompare(b.nick));
-  put('prog-list', [list.map(x => [x.k, x.nick, x.p?.pct, x.p?.note]), avSig()], () => `<div class="plist">${list.map(x => `<div class="pr">
-    <span class="pn">${avatarHTML(x.k, 24)}${esc(x.nick)}${x.k === S.myK ? ' (você)' : ''}</span><span class="pv">${x.p ? (x.p.pct === 100 ? '✓ ' + P.fim : x.p.pct + '%') : '—'}</span>
-    <div class="pbar"><i style="width:${x.p?.pct || 0}%"></i></div>${x.p?.note ? `<span class="pnote">${esc(x.p.note)}</span>` : ''}</div>`).join('')}</div>`);
+  put('prog-list', [list.map(x => [x.k, x.nick, x.p?.pct, x.p?.unit, x.p?.cur, x.p?.tot, x.p?.note]), avSig()], () => `<div class="plist">${list.map(x => {
+    const t = progText(x.p, P);
+    return `<div class="pr">
+    <span class="pn">${avatarHTML(x.k, 24)}${esc(x.nick)}${x.k === S.myK ? ' (você)' : ''}</span><span class="pv">${x.p ? x.p.pct + '%' : '—'}</span>
+    <div class="pbar"><i style="width:${x.p?.pct || 0}%"></i></div>${t && t !== '—' ? `<span class="pnote">${esc(t)}</span>` : ''}${x.p?.note && !x.p.unit ? `<span class="pnote">${esc(x.p.note)}</span>` : ''}</div>`;
+  }).join('')}</div>`);
 }
-async function saveProg(pct, note) {
+async function saveProg(unit, cur, tot) {
   const R = S.room;
   if (R.status !== 'done' || !R.winner) return;
-  const clean = cleanText(note, 40);
-  await setDoc(rref('prog', S.myK), { sid: R.winner, pct, note: clean, at: serverTimestamp() });
+  if (!PROG_UNITS[unit]) throw new UserErr('Escolha como marcar.');
+  const U = PROG_UNITS[unit];
+  if (unit === 'pct') tot = 100;
+  if (!Number.isInteger(tot) || tot < 1) throw new UserErr(`${U.q || 'Quanto'} tem no total?`);
+  if (tot > 100000) throw new UserErr('Esse total ficou grande demais.');
+  if (!Number.isInteger(cur) || cur < 0) throw new UserErr(unit === 'pct' ? 'Digite a porcentagem, de 0 a 100.' : `Em que ${U.label.toLowerCase()} você está?`);
+  if (cur > tot) throw new UserErr(unit === 'pct' ? 'A porcentagem vai só até 100.' : `${U.label} ${cur} passa do total (${tot}).`);
+  const pct = Math.floor(cur * 100 / tot);
+  await setDoc(rref('prog', S.myK), { sid: R.winner, unit, cur, tot, pct, at: serverTimestamp() });
 }
+const readInt = id => { const v = String($('#' + id)?.value ?? '').trim(); return v === '' ? NaN : Number(v); };
 
 /* ---------- revelar quem indicou ---------- */
 function revealCheck() {
@@ -1642,7 +1688,8 @@ function hostView() {
 }
 
 /* ================= ações ================= */
-async function nominate(titleRaw, noteRaw, coverRaw, descRaw) {
+async function nominate(titleRaw, noteRaw, coverRaw, descRaw, pagesRaw) {
+  const pages = cleanPages(pagesRaw);
   const title = cleanText(titleRaw, 120), note = cleanText(noteRaw, 120);
   const cover = cleanCover(coverRaw);
   const desc = String(descRaw || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 2000);
@@ -1653,13 +1700,13 @@ async function nominate(titleRaw, noteRaw, coverRaw, descRaw) {
   const past = [...S.shelf.values()].find(x => norm(x.title) === norm(title));
   if (past) throw new UserErr(`O clube já escolheu "${past.title}"${past.at?.toDate ? ' em ' + fmtDate(past.at.toDate()) : ''}. Está na estante! Escolha outr${TH().o}.`);
   if (mine) {
-    await updateDoc(rref('items', mine), { title, note, cover, desc });
+    await updateDoc(rref('items', mine), { title, note, cover, desc, pages });
     S.editing = false;
     toast('Indicação atualizada.');
   } else {
     const ref = doc(rcol('items'));
     const b = writeBatch(db);
-    b.set(ref, { title, note, cover, desc, at: serverTimestamp() });
+    b.set(ref, { title, note, cover, desc, pages, at: serverTimestamp() });
     b.set(rref('secret', S.myK), { item: ref.id });
     await b.commit();
     toast('Indicação enviada!');
@@ -1774,7 +1821,7 @@ async function hostAction(act) {
     const w = S.items.get(R.winner) || {};
     const b = writeBatch(db);
     b.update(rref(), { status: 'done' });
-    b.set(rref('shelf', R.winner), { title: w.title || titleOf(R.winner), note: w.note || '', cover: cleanCover(w.cover), desc: String(w.desc || '').slice(0, 2000), method: String(R.method || '').slice(0, 20), at: serverTimestamp() });
+    b.set(rref('shelf', R.winner), { title: w.title || titleOf(R.winner), note: w.note || '', cover: cleanCover(w.cover), desc: String(w.desc || '').slice(0, 2000), method: String(R.method || '').slice(0, 20), pages: cleanPages(w.pages), at: serverTimestamp() });
     try { await b.commit(); }
     catch (err) { if (err.code !== 'permission-denied') throw err; await updateDoc(rref(), { status: 'done' }); }
   } else if (act === 'reveal') {
@@ -1968,7 +2015,13 @@ app.addEventListener('click', e => {
   if (act === 'avatar') { pickAvatar(); return; }
   if (act === 'veto') { e.stopPropagation(); vetoItem(el.dataset.id).catch(err => toast(errMsg(err))); return; }
   if (act === 'anim-skip') { if (S.anim) { clearTimeout(S.anim.timer); S.anim.playing = false; } update(); return; }
-  if (act === 'prog-pct') { saveProg(+el.dataset.p, $('#p-note')?.value ?? myProg()?.note ?? '').then(() => toast('Progresso salvo!')).catch(err => toast(errMsg(err))); return; }
+  if (act === 'prog-unit') { S.progUnit = el.dataset.u; update(); return; }
+  if (act === 'prog-done') {
+    const unit = S.progUnit || 'pct', tot = unit === 'pct' ? 100 : readInt('p-tot');
+    const go = Number.isInteger(tot) && tot >= 1 ? saveProg(unit, tot, tot) : saveProg('pct', 100, 100);
+    go.then(() => { buzz([20, 40, 60]); toast('Boa! Marcado como terminado 🎉'); }).catch(err => { const e2 = $('#p-err'); if (e2) e2.textContent = errMsg(err); });
+    return;
+  }
   if (act === 'pick') { pickSuggestion(+el.dataset.i); return; }
   if (act === 'sugg-close') { hideSugg(); $('#n-note')?.focus(); return; }
   if (act === 'cov-rm') { setCover(''); return; }
@@ -2038,6 +2091,7 @@ app.addEventListener('change', e => {
 });
 app.addEventListener('input', e => {
   if (e.target.id === 'n-title') {
+    const pg = $('#n-pages'); if (pg) pg.value = '';
     clearTimeout(suggTimer);
     const q = e.target.value.trim();
     if (q.length < 3) { hideSugg(); return; }
@@ -2073,7 +2127,7 @@ app.addEventListener('submit', e => {
     return;
   }
   if (kind === 'join') { guarded(btn, () => doJoin($('#j-nick').value, $('#j-pin').value.trim())); return; }
-  if (kind === 'nominate') { hideSugg(); guarded(btn, () => nominate($('#n-title').value, $('#n-note').value, $('#n-cover').value, $('#n-desc').value)); return; }
+  if (kind === 'nominate') { hideSugg(); guarded(btn, () => nominate($('#n-title').value, $('#n-note').value, $('#n-cover').value, $('#n-desc').value, $('#n-pages')?.value)); return; }
   if (kind === 'meet') {
     guarded(btn, async () => {
       const v = $('#m-at').value, place = cleanText($('#m-place').value, 120);
@@ -2087,7 +2141,11 @@ app.addEventListener('submit', e => {
     return;
   }
   if (kind === 'prog') {
-    guarded(btn, async () => { await saveProg(myProg()?.pct ?? 0, $('#p-note').value); toast('Progresso salvo!'); });
+    const unit = S.progUnit || 'pct';
+    guarded(btn, async () => {
+      await saveProg(unit, readInt('p-cur'), unit === 'pct' ? 100 : readInt('p-tot'));
+      buzz(12); toast('Progresso salvo!');
+    });
     return;
   }
   if (kind === 'settings') {

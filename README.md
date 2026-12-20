@@ -61,7 +61,7 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **Apuração com suspense:** os votos aparecem um por um antes do resultado (com botão Pular). Passa uma vez por aparelho.
 - **Revelar quem indicou:** no fim da sessão, o host pode revelar quem indicou cada opção, com animação (o vencedor por último). A estante guarda quem indicou o vencedor.
 - **Notas na estante:** cada pessoa dá de 1 a 5 estrelas e um comentário curto em qualquer item da estante; a estante mostra a média.
-- **Progresso (livros, séries e jogos):** depois da escolha, cada um marca onde parou (0 a 100% e uma anotação tipo "cap. 12"), e a sala vê quem está mais adiantado.
+- **Progresso (livros, séries e jogos):** depois da escolha, cada um diz onde está e quanto tem, e a porcentagem sai sozinha: página 87 de 320 = 27%, ou por capítulo, ou direto em % (pra quem lê no Kindle ou no celular). Em séries é por episódio, em jogos por fase. O total de páginas já vem preenchido quando o livro foi escolhido pela sugestão (dá pra trocar, porque cada edição tem um número). A sala vê quem está mais adiantado, com o avatar de cada um.
 - **Avatar:** cada pessoa aparece com um círculo com as iniciais (cor própria) ou um emoji que ela escolhe tocando no próprio nome. O avatar aparece em "Na sala", no topo, no progresso de leitura, na revelação de quem indicou, nas notas e no voto de minerva.
 - **Abertura temática da votação:** cortina abrindo (filmes), TV ligando (séries), PRESS START (jogos), carimbo na ficha (livros), vinil girando (músicas), bandeja chegando (comida), carimbo de embarque (viagem). Passa uma vez por aparelho; tocar pula.
 - **Comemoração do vencedor com a cara do tema:** pipoca, pixels, páginas voando, batata frita, aviõezinhos, confete…
