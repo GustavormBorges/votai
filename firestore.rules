@@ -294,6 +294,7 @@ service cloud.firestore {
         let R = room();
         let vm = R.get('vmode', 'single');
         return d.r == R.round
+          && (R.get('deadline', null) == null || request.time <= R.deadline)
           && (R.elig == null || k in R.elig)
           && ((vm == 'single' && d.keys().hasOnly(['item', 'r', 'veto'])
               && (('item' in d && d.item is string && d.item in R.cands && notOwn(k, [d.item]) && vetoOk(k, d, R, [d.item]))
@@ -319,6 +320,7 @@ service cloud.firestore {
           && room().status == 'voting'
           && request.resource.data.keys().hasOnly(['r'])
           && request.resource.data.r == room().round
+          && (room().get('deadline', null) == null || request.time <= room().deadline)
           && getAfter(ballotPath(k)).data.r == room().round;
         allow delete: if hostCleanup() || owns(k);
       }
