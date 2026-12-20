@@ -59,7 +59,9 @@ service cloud.firestore {
       function revealed() { let R = room(); return R.status == 'done' && R.get('reveal', null) == R.round; }
 
       // ---------- sala ----------
-      allow read: if true;
+      // abrir uma sala pelo código é livre; listar as salas só o login anônimo do Worker (cron de push)
+      allow get: if true;
+      allow list: if signed() && request.auth.uid == 'N2bQeURXQ4ZFcyQ7Z37vazWhMOk1';
       allow create: if signed()
         && request.resource.data.keys().hasOnly(roomKeys())
         && str(request.resource.data.name, 1, 60)
