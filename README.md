@@ -72,7 +72,7 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 
 ## Privacidade
 
-A segurança não depende só da tela. Ela é garantida pelas **regras do Firestore** ([`firestore.rules`](firestore.rules)), que o servidor do Google aplica em toda leitura e escrita:
+A segurança não depende só da tela. Ela é garantida pelas **regras do Firestore** ([`firestore.rules`](firestore.rules)), que o servidor do Google aplica em toda leitura e escrita. As garantias abaixo valem com a versão atual do arquivo publicada no Firebase; o que ainda falta publicar está em [`docs/divulgacao.md`](docs/divulgacao.md):
 
 - **Quem indicou o quê** só pode ser lido pela própria pessoa. Nem o host lê, a não ser que ele escolha **revelar pra todo mundo** no fim da sessão. Se a pessoa ativar as notificações, o servidor de push também guarda essa ligação por até 30 dias, só pra conseguir avisar quem teve a indicação desclassificada. Quando uma indicação é desclassificada, o aviso chega só pra quem indicou, sem revelar quem é.
 - **As marcações de "Já li" são públicas** (com o apelido) e ninguém consegue marcar a própria indicação.
@@ -104,6 +104,7 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 | `worker/votai-push.js` | servidor de push (Cloudflare Worker) |
 | `scripts/bump.mjs` | troca e confere a versão dos arquivos |
 | `tests/`, `tests/rules/` | testes em Node puro e testes das regras no emulador |
+| `docs/divulgacao.md` | checklist de divulgação, riscos conhecidos e textos prontos |
 
 ## Testar e publicar
 
