@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=26';
+import * as CFG from './config.js?v=27';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -16,7 +16,19 @@ const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const nickKey = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_.-]/g, '').slice(0, 20);
 const cleanText = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
-const plural = (n, um, varios) => `${n} ${Math.abs(n) === 1 ? um : varios}`;
+const plural = (n, um, varios) => { n = Number(n) || 0; return `${n} ${Math.abs(n) === 1 ? um : varios}`; };
+// As regras não conferem o conteúdo de rounds: um host mal-intencionado poderia pôr HTML no lugar dos números.
+function cleanRoom(R) {
+  const num = v => Number(v) || 0;
+  const nums = m => m && typeof m === 'object' ? Object.fromEntries(Object.entries(m).map(([k, v]) => [k, num(v)])) : null;
+  const rounds = (Array.isArray(R.rounds) ? R.rounds : []).filter(r => r && typeof r === 'object').map(r => {
+    const c = { ...r };
+    for (const f of ['counts', 'vetoes', 'totals', 'base']) if (f in c) c[f] = nums(c[f]);
+    if ('voters' in c) c.voters = num(c.voters);
+    return c;
+  });
+  return { ...R, rounds };
+}
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function genCode() {
   const a = new Uint32Array(5); crypto.getRandomValues(a);
@@ -250,7 +262,7 @@ async function enterRoom(code) {
     const rs = await getDoc(rref());
     if (my !== S.nav) return;
     if (!rs.exists()) { removeRecent(code); return renderHome(`Não achei a sala ${code}. Confere o código ou pede o link de novo pra quem criou.`); }
-    S.room = rs.data(); applyTheme(S.room.theme);
+    S.room = cleanRoom(rs.data()); applyTheme(S.room.theme);
     const k = await myMembership();
     if (my !== S.nav) return;
     if (k) { S.myK = k; addRecent(code, S.room.name, S.room.theme); openRoom(); }
@@ -454,11 +466,12 @@ function openRoom() {
   }, true);
   listen(rcol('rates'), 'rates', qs => { S.rates = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
   listen(rcol('prog'), 'prog', qs => { S.prog = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
-  listen(rref(), 'room', s => { S.room = s.exists() ? s.data() : null; });
+  listen(rref(), 'room', s => { S.room = s.exists() ? cleanRoom(s.data()) : null; });
   listen(rcol('nicks'), 'nicks', qs => { S.nicks = new Map(qs.docs.map(d => [d.id, d.data()])); });
   listen(rcol('items'), 'items', qs => {
     const arr = qs.docs.map(d => [d.id, d.data()]);
-    arr.sort((a, b) => (a[1].at?.toMillis?.() ?? Infinity) - (b[1].at?.toMillis?.() ?? Infinity));
+    const ms = at => at instanceof Timestamp ? at.toMillis() : Infinity; // data inválida não derruba a sala
+    arr.sort((a, b) => ms(a[1].at) - ms(b[1].at));
     S.items = new Map(arr);
   });
   listen(rcol('voted'), 'voted', qs => { S.voted = new Map(qs.docs.map(d => [d.id, d.data().r])); });

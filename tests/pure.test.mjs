@@ -8,10 +8,11 @@ const pick = re => { const m = app.match(re); assert.ok(m, `não achei no app.js
 const code = [
   pick(/class UserErr extends Error \{\}/),
   pick(/const nickKey = .*\n/),
+  pick(/const plural = [\s\S]*?function cleanRoom[\s\S]*?\n\}\n/),
   pick(/const PIN_RE[\s\S]*?function validNickPin[\s\S]*?\n\}\n/),
 ].join('\n');
-const { sanitizePin, pinProblem, validNickPin, nickKey, UserErr } =
-  new Function(code + '\nreturn { sanitizePin, pinProblem, validNickPin, nickKey, UserErr };')();
+const { sanitizePin, pinProblem, validNickPin, nickKey, UserErr, plural, cleanRoom } =
+  new Function(code + '\nreturn { sanitizePin, pinProblem, validNickPin, nickKey, UserErr, plural, cleanRoom };')();
 
 test('sanitizePin: maiúscula, 4 números e 1 letra no final', () => {
   assert.equal(sanitizePin('4927g', false).out, '4927G');
@@ -39,4 +40,14 @@ test('validNickPin: devolve a chave do apelido; PIN antigo só vale ao voltar', 
 test('nickKey tira acento, espaço e símbolo, e corta em 20', () => {
   assert.equal(nickKey('  José da Silva! '), 'jose_da_silva');
   assert.equal(nickKey('x'.repeat(30)).length, 20);
+});
+
+test('cleanRoom: números da apuração vindos do banco nunca viram HTML', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const R = cleanRoom({ name: 'x', rounds: [{ kind: 'geral', totals: { i1: evil, i2: 2 }, counts: { i1: evil }, vetoes: null, base: evil, voters: evil }, null] });
+  assert.ok(!JSON.stringify(R).includes('<img'));
+  assert.deepEqual(R.rounds, [{ kind: 'geral', totals: { i1: 0, i2: 2 }, counts: { i1: 0 }, vetoes: null, base: null, voters: 0 }]);
+  assert.deepEqual(cleanRoom({ rounds: [{ r: 1, cands: ['a'] }] }).rounds, [{ r: 1, cands: ['a'] }]); // não inventa totals
+  assert.deepEqual(cleanRoom({}).rounds, []);
+  assert.equal(plural(evil, 'voto', 'votos'), '0 votos');
 });
