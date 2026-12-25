@@ -14,7 +14,7 @@ export const WORKER_UID = 'N2bQeURXQ4ZFcyQ7Z37vazWhMOk1';
 export const HOST = 'uHost', ANA = 'uAna', BIA = 'uBia';
 
 export const makeEnv = () => initializeTestEnvironment({
-  projectId: 'demo-votai', // o host/porta vêm de FIRESTORE_EMULATOR_HOST (o emulators:exec define)
+  projectId: 'demo-votai-' + process.pid, // um banco por arquivo de teste, pra rodarem em paralelo; o host/porta vêm de FIRESTORE_EMULATOR_HOST (o emulators:exec define)
   // RULES_FILE existe só pra rodar os testes contra uma cópia alterada das regras (teste de sanidade)
   firestore: { rules: readFileSync(process.env.RULES_FILE ?? new URL('../../firestore.rules', import.meta.url), 'utf8') },
 });

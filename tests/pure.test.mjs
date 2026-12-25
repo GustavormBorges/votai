@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 // Recorta do app.js (que importa do CDN e mexe no DOM) só as funções puras do PIN e do apelido.
-const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // no Windows o checkout vem com CRLF
 const pick = re => { const m = app.match(re); assert.ok(m, `não achei no app.js: ${re}`); return m[0]; };
 const code = [
   pick(/class UserErr extends Error \{\}/),

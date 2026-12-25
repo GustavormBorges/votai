@@ -53,8 +53,9 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 - **App instalável (PWA):** botão "Instalar o Votaí no celular" no Android. No iPhone, o site mostra o passo a passo (Compartilhar → Adicionar à Tela de Início).
 - **Notificações:** aviso na tela, vibração e bipe. Quem ativar recebe também a notificação do sistema, **mesmo com o app fechado**, via Web Push. No iPhone, só com o app instalado.
 - **PIN por apelido:** se alguém abrir o link em outro navegador ou celular, volta com o mesmo apelido usando o PIN. O aparelho antigo é desconectado. O PIN é 4 números e 1 letra no final (ex.: 4927G): a letra vira maiúscula sozinha, o campo só aceita cada coisa no lugar certo e as mensagens dizem exatamente o que falta. Quem já tinha PIN antigo (só números) continua voltando com ele.
-- **Moderação:** o host pode remover indicações, trocar o nome, o tema e o modo de votação, e **apagar a sala** pela lixeirinha da tela inicial (com confirmação dupla). Apagar remove tudo: indicações, votos, estante, apelidos e PINs.
-- **Lixeira nas salas recentes:** cada sala da tela inicial tem uma lixeira à direita. Participante: sai da sala (a indicação dele sai junto se a votação ainda não começou). Host: escolhe entre **apagar a sala** ou **sair e passar o host**, escolhendo o novo host numa lista com os apelidos. O novo host recebe um aviso (e um push, se tiver ativado). Sala que não existe mais só sai da lista.
+- **Moderação:** o host pode remover indicações, trocar o nome, o tema e o modo de votação, e **mover a sala pra lixeira** pela tela inicial.
+- **Lixeira nas salas recentes:** cada sala da tela inicial tem uma lixeira à direita. Participante: sai da sala (a indicação dele sai junto se a votação ainda não começou). Host: escolhe entre **mover a sala pra lixeira** ou **sair e passar o host**, escolhendo o novo host numa lista com os apelidos. O novo host recebe um aviso (e um push, se tiver ativado). Sala que não existe mais só sai da lista.
+- **Lixeira com desfazer por 7 dias:** na lixeira, a sala sai do ar pra todo mundo (ninguém entra, indica nem vota), mas nada é perdido: o host restaura pela tela inicial. **Apagar de vez** tem confirmação dupla, não tem volta e remove tudo: indicações, votos, estante, apelidos e PINs. Passados os 7 dias, a sala é apagada quando o host abre a tela inicial no aparelho em que mandou ela pra lixeira.
 - **Sinopse igual em todos os temas:** aberta, ela vira um cartão largo com a capa ao lado, o texto numa caixa com rolagem e o fundo nas cores da capa. O botão tem um triângulo que gira quando abre e fecha.
 - **Veto (opcional, o host liga nas configurações):** cada pessoa pode vetar 1 indicação, que perde 1 voto na apuração (no ranking, 1 ponto). Não vale no voto de minerva.
 - **Indicações escondidas até a votação (opcional):** pra todo mundo, ou pra todo mundo menos o host. Cada um só vê a própria; as outras aparecem borradas, sem o título na tela. É um esconderijo visual, pra ninguém se influenciar: os dados continuam no banco como sempre.
@@ -73,13 +74,13 @@ Dá pra **instalar como app** (Android e iPhone) e receber **notificações mesm
 
 A segurança não depende só da tela. Ela é garantida pelas **regras do Firestore** ([`firestore.rules`](firestore.rules)), que o servidor do Google aplica em toda leitura e escrita:
 
-- **Quem indicou o quê** só pode ser lido pela própria pessoa. Nem o host lê. Quando uma indicação é desclassificada, o aviso chega só pra quem indicou, sem revelar quem é.
+- **Quem indicou o quê** só pode ser lido pela própria pessoa. Nem o host lê, a não ser que ele escolha **revelar pra todo mundo** no fim da sessão. Se a pessoa ativar as notificações, o servidor de push também guarda essa ligação por até 30 dias, só pra conseguir avisar quem teve a indicação desclassificada. Quando uma indicação é desclassificada, o aviso chega só pra quem indicou, sem revelar quem é.
 - **As marcações de "Já li" são públicas** (com o apelido) e ninguém consegue marcar a própria indicação.
-- **Cada voto** só pode ser lido pelo próprio dono. A exceção é o aparelho do host: na apuração, ele lê os votos pra somar e mostra apenas os totais.
+- **Cada voto** só pode ser lido pelo próprio dono. A exceção é o aparelho do host: depois que a votação fecha, ele lê os votos pra somar e mostra apenas os totais. A tela nunca mostra quem votou em quê, mas um host que entenda de programação conseguiria ver isso no próprio aparelho.
 - **O servidor recusa** voto na própria indicação, voto em nome de outra pessoa, voto fora da rodada e voto depois de a votação fechar.
 - **O PIN** fica num registro que nenhum aparelho consegue ler. Quem compara o PIN digitado são as regras do servidor.
 - **Capas** só são aceitas das fontes conhecidas, e as regras recusam qualquer outro link.
-- **O prazo** é conferido pela hora do servidor do Google: ninguém fecha a votação antes da hora.
+- **O prazo** é conferido pela hora do servidor do Google: antes da hora, só o host pode fechar a votação.
 
 ## Tecnologias
 
@@ -100,6 +101,22 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 | `sw.js` | service worker: notificações (inclusive push), instalação e página offline |
 | `manifest.webmanifest`, `icons/` | dados e ícones do app instalável |
 | `worker/votai-push.js` | servidor de push (Cloudflare Worker) |
+| `scripts/bump.mjs` | troca e confere a versão dos arquivos |
+| `tests/`, `tests/rules/` | testes em Node puro e testes das regras no emulador |
+
+## Testar e publicar
+
+```bash
+node --test "tests/*.test.mjs"      # testes em Node puro, sem instalar nada
+npm ci --prefix tests/rules         # só na 1ª vez
+npm test --prefix tests/rules       # regras no emulador do Firestore (precisa de Java e da porta 8080 livre)
+node scripts/bump.mjs v99           # troca a versão em todos os pontos (use a próxima)
+node scripts/bump.mjs --check       # confere se está tudo na mesma versão
+```
+
+- **Site:** um push na `main` publica no GitHub Pages em alguns minutos.
+- **Regras do Firestore:** não vão junto com o push. Cole `firestore.rules` no console do Firebase (Firestore > Regras) e publique.
+- **Worker:** também é à parte. Cole `worker/votai-push.js` no painel do Cloudflare.
 
 ## Rodar sua própria cópia
 
@@ -115,3 +132,4 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
    3. Crie um namespace de **KV** e ligue ele ao Worker com o nome `KV`. Não precisa colar nenhuma chave secreta: o Worker gera as chaves de push sozinho e guarda no KV.
    4. Adicione um **Cron Trigger** `*/10 * * * *`. É ele que fecha as votações com prazo vencido, manda os lembretes e avisa do encontro na véspera.
    5. Coloque o endereço do Worker em `pushServer` no `config.js`.
+   6. No log do Worker, copie o valor de `cron uid:`, troque o UID em `allow list` da sala no `firestore.rules` e publique as regras de novo. Sem isso, o cron não consegue listar as salas.

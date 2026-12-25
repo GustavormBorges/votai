@@ -51,9 +51,10 @@ test('na lixeira: ninguém entra, indica nem vota', async () => {
   b.set(ref(db, 'pins', 'zeca'), { pin: '4927G' });
   b.set(ref(db, 'uids', 'uZeca'), { k: 'zeca' });
   await assertFails(b.commit());
-  await assertFails(setDoc(ref(as(env, ANA), 'items', 'i9'), { title: 'Novo', note: '', cover: '', desc: '', pages: 0, at: Timestamp.now() }));
+  await assertFails(updateDoc(ref(as(env, ANA), 'items', 'i1'), { title: 'Novo' })); // a indicação é da ana: só a lixeira impede
   await env.clearFirestore(); await seed(env); await trash();
   await assertFails(setDoc(ref(as(env, ANA), 'ballots', 'ana'), { item: 'i2', r: 1 }));
+  await env.withSecurityRulesDisabled(ctx => setDoc(ref(ctx.firestore(), 'ballots', 'ana'), { item: 'i2', r: 1 })); // com voto válido, só a lixeira impede
   await assertFails(setDoc(ref(as(env, ANA), 'voted', 'ana'), { r: 1 }));
 });
 test('depois de restaurar (null) tudo volta ao normal', async () => {
