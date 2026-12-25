@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { SPOTS, scan, bump } from '../scripts/bump.mjs';
 
 const script = fileURLToPath(new URL('../scripts/bump.mjs', import.meta.url));
@@ -34,4 +35,12 @@ test('bump recusa versão inválida', () => {
 test('bump falha (sem gravar) se algum ponto não casar exatamente 1 vez', () => {
   assert.throws(() => bump('v9', f => (f === 'sw.js' ? '// sem versão\n' : fake[f])), /achei 0/);
   assert.throws(() => bump('v9', f => (f === 'app.js' ? fake[f] + fake[f] : fake[f])), /achei 2/);
+});
+
+test('os modulepreload do index.html são os mesmos módulos do Firebase que o app.js importa', () => {
+  const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const urls = (f, re) => [...read(f).matchAll(re)].map(m => m[1]).sort();
+  const used = urls('app.js', /from '(https:\/\/www\.gstatic\.com[^']+)'/g);
+  assert.equal(used.length, 3);
+  assert.deepEqual(urls('index.html', /modulepreload" crossorigin href="([^"]+)"/g), used);
 });

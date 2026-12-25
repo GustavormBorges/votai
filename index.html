@@ -22,12 +22,16 @@
 <meta name="twitter:description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo.">
 <meta name="twitter:image" content="https://gustavormborges.github.io/votai/icons/og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=29">
+<link rel="manifest" href="manifest.webmanifest?v=30">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Votaí">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<!-- mesmas URLs dos imports do app.js (tests/versions.test.mjs confere) -->
+<link rel="modulepreload" crossorigin href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">
+<link rel="modulepreload" crossorigin href="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js">
+<link rel="modulepreload" crossorigin href="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display&family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,600&family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=Special+Elite&family=Lilita+One&family=Lora:ital,wght@0,400;0,600;1,400&family=Outfit:wght@500;700;800&family=Press+Start+2P&family=Space+Grotesk:wght@500;700&display=swap">
@@ -49,15 +53,15 @@ button,input,select{font:inherit;color:inherit}
 
 /* ---------- temas ---------- */
 body,.rrow[data-theme=geral]{--fb:'Figtree',system-ui,sans-serif;--fh:'Figtree',system-ui,sans-serif;--hw:800;--hls:-.02em;
-  --bg:#ffffff;--surface:#f2f4f8;--card:#ffffff;--ink:#101418;--muted:#5b6470;--line:#dde2ea;--accent:#0a5cff;--on-accent:#fff;--good:#0a8f55;color-scheme:light}
+  --bg:#ffffff;--surface:#f2f4f8;--card:#ffffff;--ink:#101418;--muted:#5b6470;--line:#dde2ea;--accent:#0a5cff;--on-accent:#fff;--good:#087a48;--danger:#a8231b;color-scheme:light}
 body[data-theme=livros],.rrow[data-theme=livros]{--fh:'Playfair Display',Georgia,serif;--hw:800;--hls:-.01em;--fb:'Lora',Georgia,serif;--bg:#ede2c9;--surface:#e3d5b5;--card:#fcf7ea;--ink:#2a2018;--muted:#6c5a45;--line:#d2c09b;--accent:#9a2c22;--on-accent:#fff;--good:#2e6a39;color-scheme:light}
 body[data-theme=livros]{background:radial-gradient(circle at 15% 8%,rgba(255,255,255,.55),transparent 38%),radial-gradient(circle at 85% 90%,rgba(150,105,45,.14),transparent 45%),repeating-radial-gradient(circle at 30% 30%,rgba(120,90,40,.025) 0 1px,transparent 1px 3px),var(--bg)}
-body[data-theme=filmes],.rrow[data-theme=filmes]{--fh:'Bebas Neue',Impact,sans-serif;--hw:400;--hls:.02em;--bg:#0d0b0c;--surface:#1a1416;--card:#221a1c;--ink:#f6f1ea;--muted:#b3a8a3;--line:#3a2c2f;--accent:#e63946;--on-accent:#fff;--good:#f2c14e;color-scheme:dark}
-body[data-theme=series],.rrow[data-theme=series]{--fh:'Outfit',system-ui,sans-serif;--hw:800;--hls:-.02em;--bg:#0b1324;--surface:#132039;--card:#1a2a4a;--ink:#eef2ff;--muted:#a8b3cf;--line:#26385e;--accent:#4cc9f0;--on-accent:#061226;--good:#4cc9f0;color-scheme:dark}
-body[data-theme=jogos],.rrow[data-theme=jogos]{--fh:'Press Start 2P',monospace;--hw:400;--hls:0;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#11151a;--surface:#1b222a;--card:#222b35;--ink:#eafff0;--muted:#9fb3a7;--line:#33414f;--accent:#6be675;--on-accent:#08200c;--good:#6be675;color-scheme:dark}
-body[data-theme=musicas],.rrow[data-theme=musicas]{--fh:'Space Grotesk',system-ui,sans-serif;--hw:700;--hls:-.03em;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#121212;--surface:#1c1c1c;--card:#242424;--ink:#fafafa;--muted:#a7a7a7;--line:#333;--accent:#ff3d7f;--on-accent:#fff;--good:#ff3d7f;color-scheme:dark}
-body[data-theme=comida],.rrow[data-theme=comida]{--fh:'Lilita One','Arial Black',system-ui,sans-serif;--hw:400;--hls:.01em;--bg:#ffc72c;--surface:#ffe28a;--card:#ffffff;--ink:#2b1408;--muted:#6e3b12;--line:#f0b000;--accent:#d62300;--on-accent:#fff;--good:#d62300;color-scheme:light}
-body[data-theme=viagem],.rrow[data-theme=viagem]{--fh:'DM Serif Display',Georgia,serif;--hw:400;--hls:0;--bg:#e6f3f1;--surface:#d3ebe7;--card:#fffdf7;--ink:#12343b;--muted:#4b6c72;--line:#b8d8d3;--accent:#0e7c86;--on-accent:#fff;--good:#e07a5f;color-scheme:light}
+body[data-theme=filmes],.rrow[data-theme=filmes]{--fh:'Bebas Neue',Impact,sans-serif;--hw:400;--hls:.02em;--bg:#0d0b0c;--surface:#1a1416;--card:#221a1c;--ink:#f6f1ea;--muted:#b3a8a3;--line:#3a2c2f;--accent:#e63946;--on-accent:#fff;--good:#f2c14e;--danger:#ff7b7f;color-scheme:dark}
+body[data-theme=series],.rrow[data-theme=series]{--fh:'Outfit',system-ui,sans-serif;--hw:800;--hls:-.02em;--bg:#0b1324;--surface:#132039;--card:#1a2a4a;--ink:#eef2ff;--muted:#a8b3cf;--line:#26385e;--accent:#4cc9f0;--on-accent:#061226;--good:#4cc9f0;--danger:#ff7b7f;color-scheme:dark}
+body[data-theme=jogos],.rrow[data-theme=jogos]{--fh:'Press Start 2P',monospace;--hw:400;--hls:0;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#11151a;--surface:#1b222a;--card:#222b35;--ink:#eafff0;--muted:#9fb3a7;--line:#33414f;--accent:#6be675;--on-accent:#08200c;--good:#6be675;--danger:#ff7b7f;color-scheme:dark}
+body[data-theme=musicas],.rrow[data-theme=musicas]{--fh:'Space Grotesk',system-ui,sans-serif;--hw:700;--hls:-.03em;--fb:'Space Grotesk',system-ui,sans-serif;--bg:#121212;--surface:#1c1c1c;--card:#242424;--ink:#fafafa;--muted:#a7a7a7;--line:#333;--accent:#ff3d7f;--on-accent:#1a0008;--good:#ff3d7f;--danger:#ff7b7f;color-scheme:dark}
+body[data-theme=comida],.rrow[data-theme=comida]{--fh:'Lilita One','Arial Black',system-ui,sans-serif;--hw:400;--hls:.01em;--bg:#ffc72c;--surface:#ffe28a;--card:#ffffff;--ink:#2b1408;--muted:#6e3b12;--line:#f0b000;--accent:#d62300;--on-accent:#fff;--good:#a51b00;color-scheme:light}
+body[data-theme=viagem],.rrow[data-theme=viagem]{--fh:'DM Serif Display',Georgia,serif;--hw:400;--hls:0;--bg:#e6f3f1;--surface:#d3ebe7;--card:#fffdf7;--ink:#12343b;--muted:#4b6c72;--line:#b8d8d3;--accent:#0e7c86;--on-accent:#fff;--good:#a33f26;color-scheme:light}
 
 /* ---------- base ---------- */
 .wrap{max-width:760px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
@@ -85,11 +89,11 @@ input.code{text-transform:uppercase;letter-spacing:.25em;font-weight:700;text-al
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
 .btn.soft{background:var(--card);color:var(--ink);border:1.5px solid var(--line)}
-.btn.danger{background:transparent;color:#e5484d;border:1.5px solid currentColor}
+.btn.danger{background:transparent;color:var(--danger);border:1.5px solid currentColor}
 .btn.block{width:100%}
 .btn.sm{min-height:40px;padding:6px 12px;font-size:14px}
 button:focus-visible,.btn:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.err{color:#e5484d;font-weight:600;font-size:14px;min-height:1em}
+.err{color:var(--danger);font-weight:600;font-size:14px;min-height:1em}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--surface);font-size:13px;font-weight:600}
 button.pill{min-height:36px;padding:5px 14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;box-shadow:0 1px 0 rgba(0,0,0,.18);font:inherit;font-size:13px;font-weight:700}
 button.pill svg{color:var(--accent)}
@@ -381,6 +385,21 @@ body[data-theme=filmes] .winner .w{font-size:clamp(38px,11vw,60px)}
 details.hist{margin-top:16px}
 details.hist summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 
+/* ---------- acessibilidade: contraste, foco e toque ---------- */
+body[data-theme=filmes] .btn:not(.ghost,.soft,.danger),body[data-theme=filmes] .chip.on,body[data-theme=filmes] .cand.voted .tag{background:#d62f3c}
+body[data-layout] .cand:not(.voted):has(.syn[open]) .tag{background:rgba(0,0,0,.55);color:#fff}
+input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[role=button]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#modal .m:focus,#alert .m:focus{outline:none}
+@media(pointer:coarse){
+  button.pill,button.logo,.btn.sm,.chip,.syn summary,.people>button{min-height:44px}
+  .cand .x{width:44px;height:44px}
+  .sh-x::after{content:"";position:absolute;inset:-8px}
+}
+@media(max-width:359px){
+  body[data-layout=shelf] .cand,body[data-layout=vinyl] .cand{flex-wrap:wrap}
+  body[data-layout=shelf] .cand .txt,body[data-layout=vinyl] .cand .txt{flex:1 1 120px}
+}
+
 /* ---------- toast / modal ---------- */
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-160%);max-width:min(92vw,440px);padding:12px 16px;border-radius:14px;background:#111;color:#fff;font-weight:600;font-size:15px;transition:transform .25s;z-index:50;text-align:center}
 #toast.on{transform:translate(-50%,0);box-shadow:0 10px 30px rgba(0,0,0,.3)}
@@ -478,7 +497,7 @@ label.check .hint{display:block}
 .pr .pbar i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .4s ease}
 .pr .pnote{grid-column:1/-1;font-size:13px;color:var(--muted)}
 
-body[data-theme=comida] .top h1,body[data-theme=comida] .banner h2,body[data-theme=comida] .hero h1{color:var(--accent)}
+body[data-theme=comida] .top h1,body[data-theme=comida] .banner h2,body[data-theme=comida] .hero h1{color:#a51b00}
 body[data-theme=comida] .box{background:var(--card);box-shadow:0 5px 0 rgba(140,70,0,.16)}
 body[data-theme=comida] .btn:not(.ghost):not(.soft){box-shadow:0 4px 0 #8f1700}
 body[data-theme=comida] .pill{background:#fff;color:var(--ink)}
@@ -627,6 +646,6 @@ body[data-theme=viagem] .res .bar i::after{content:"✈️";position:absolute;ri
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=29" onerror="document.querySelector('.boot').innerHTML='<div><p>Não deu pra carregar o Votaí. Confere sua internet e tenta de novo.</p><button class=btn onclick=location.reload()>Tentar de novo</button></div>'"></script>
+<script type="module" src="app.js?v=30" onerror="document.querySelector('.boot').innerHTML='<div><p>Não deu pra carregar o Votaí. Confere sua internet e tenta de novo.</p><button class=btn onclick=location.reload()>Tentar de novo</button></div>'"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=29';
+import * as CFG from './config.js?v=30';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -65,6 +65,33 @@ function ask(title, text, okLabel = 'Confirmar', danger = false) {
     const done = v => { m.classList.remove('on'); m.innerHTML = ''; m.onclick = null; res(v); };
     m.onclick = e => { const b = e.target.closest('[data-r]'); if (b) done(b.dataset.r === '1'); else if (e.target === m) done(false); };
     m.querySelector('[data-r="1"]').focus();
+  });
+}
+
+// Janelas (#modal e #alert): o foco entra, não escapa pro fundo e volta pra onde estava; Esc fecha.
+let lastFocus = null;
+app.addEventListener('focusin', e => { lastFocus = e.target; });
+{
+  const boxes = [$('#alert'), $('#modal')], isOpen = el => el.classList.contains('on');
+  const sync = () => {
+    const el = boxes.find(isOpen), was = app.inert;
+    app.inert = !!el;
+    if (el) {
+      const m = el.querySelector('.m'), title = m?.querySelector('h3')?.textContent;
+      if (title) el.setAttribute('aria-label', title);
+      if (m && !el.contains(document.activeElement)) { m.tabIndex = -1; m.focus({ preventScroll: true }); }
+    } else if (was && lastFocus) {
+      const sel = selOf(lastFocus), back = lastFocus.isConnected ? lastFocus : sel && $(sel, app);
+      back?.focus?.({ preventScroll: true });
+    }
+  };
+  const mo = new MutationObserver(sync);
+  boxes.forEach(el => mo.observe(el, { attributes: true, attributeFilter: ['class'], childList: true }));
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const el = boxes.find(isOpen);
+    if (el) el.click(); // igual a tocar fora da janela: cancela
+    else $('.rev-ov [data-x]')?.click();
   });
 }
 
@@ -235,12 +262,12 @@ function renderHome(msg) {
   </form>` : `
   <form class="box stack" data-form="create" autocomplete="off" novalidate>
     <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: ${esc((THEMES[homeTheme] || THEMES.geral).room)}" required></label>
-    <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes">${themeOpts}</div></div>
+    <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes" role="radiogroup" aria-label="Tema">${themeOpts}</div></div>
     <label>Como votar<select id="c-mode">${modeOptions('single')}</select></label>
     <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: Bia" required autocapitalize="off"></label>
     <label>PIN (4 números + 1 letra no final) <span class="hint">Invente um agora. Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
       <input id="c-pin" inputmode="text" maxlength="6" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
-    <p class="err" id="c-err"></p>
+    <p class="err" id="c-err" role="alert"></p>
     <button class="btn block">Criar sala</button>
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
   </form>`}
@@ -500,6 +527,8 @@ function mountShell() {
     <section id="board"></section><section id="prog"></section><section id="meet"></section><section id="shelf"></section><section id="people"></section><section id="host"></section>`;
   S.mounted = true;
 }
+// como achar o "mesmo" controle depois de um redesenho (pra devolver o foco)
+const selOf = el => el.id ? '#' + CSS.escape(el.id) : el.dataset.act ? `[data-act="${el.dataset.act}"]` + (el.dataset.id ? `[data-id="${CSS.escape(el.dataset.id)}"]` : '') : '';
 // Re-renderiza uma região só quando os dados dela mudam (não apaga o que você está digitando).
 function put(id, sig, fn) {
   const el = document.getElementById(id); if (!el) return;
@@ -512,8 +541,7 @@ function put(id, sig, fn) {
   const dirty = ['host', 'mine'].includes(id) && el.dataset.st === st ? [...el.querySelectorAll('input[id]:not([type=hidden]),select[id],textarea[id]')].filter(f =>
     f.type === 'checkbox' ? f.checked !== f.defaultChecked : f.tagName === 'SELECT' ? f.value !== (([...f.options].find(o => o.defaultSelected) || f.options[0])?.value) : f.value !== f.defaultValue) : [];
   // e o foco, pra quem navega pelo teclado
-  const a = document.activeElement, act = a && el.contains(a) ? a : null;
-  const same = act && (act.id ? '#' + CSS.escape(act.id) : act.dataset.act ? `[data-act="${act.dataset.act}"]` + (act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : '') : '');
+  const a = document.activeElement, same = a && el.contains(a) ? selOf(a) : '';
   el.dataset.sig = s; el.dataset.st = st; el.innerHTML = fn();
   for (const f of dirty) { const n = document.getElementById(f.id); if (n && n.type === f.type) { if (f.type === 'checkbox') n.checked = f.checked; else n.value = f.value; } }
   const dl = el.querySelector('#dl-custom'); if (dl) dl.hidden = el.querySelector('#dl-sel')?.value !== 'custom';
@@ -716,7 +744,7 @@ function lobbyView() {
       <label>${esc(t.note)} <span class="hint">opcional</span><input id="n-note" maxlength="120" placeholder="${t.exNote ? 'Ex.: ' + esc(t.exNote) : ''}" value="${esc(mineIt?.note || '')}"></label>
       <label>Sinopse <span class="hint">vem preenchida quando dá; edite à vontade e conte por que você indica</span>
         <textarea id="n-desc" maxlength="2000" rows="4" placeholder="Do que se trata e por que vale a pena…">${esc(mineIt?.desc || '')}</textarea></label>
-      <p class="err" id="n-err"></p>
+      <p class="err" id="n-err" role="alert"></p>
       <div class="row">${mine ? '<button type="button" class="btn ghost" data-act="cancel-edit">Cancelar</button>' : ''}
       <button class="btn" style="flex:1">${mine ? 'Salvar' : 'Indicar'}</button></div>
     </form>`;
@@ -1198,7 +1226,7 @@ function showInfo(title, html) {
   el.onclick = e => { if (e.target.closest('[data-r]') || e.target === el) { el.classList.remove('on'); el.innerHTML = ''; el.onclick = null; } };
 }
 const IOS_STEPS = `<ol style="padding-left:20px;margin:6px 0">
-  <li>Abra este site no <b>Safari</b></li>
+  <li>Abra este site no <b>Safari</b> (se ele abriu dentro de outro app, copie o link e cole no Safari)</li>
   <li>Toque em <b>Compartilhar</b> (o quadrado com a seta pra cima)</li>
   <li>Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b></li>
   <li>Abra o Votaí pelo ícone novo e ative as notificações</li></ol>`;
@@ -1588,7 +1616,7 @@ function progView() {
         ? `<label class="pf"><span>Estou em</span><input id="p-cur" type="number" inputmode="numeric" min="0" max="100" value="${cur === '' ? '' : cur}" placeholder="45" aria-label="Porcentagem"><span>%</span></label>`
         : `<label class="pf"><span>${esc(U.label)}</span><input id="p-cur" type="number" inputmode="numeric" min="0" value="${cur === '' ? '' : cur}" placeholder="${unit === 'pag' ? '87' : '5'}" aria-label="${esc(U.label)} atual"><span>de</span><input id="p-tot" type="number" inputmode="numeric" min="1" value="${tot}" placeholder="${unit === 'pag' ? '320' : '22'}" aria-label="Total de ${esc(U.tot)}"></label>
            ${unit === 'pag' && book?.pages ? `<p class="small muted" style="margin:0">O livro tem ${book.pages} páginas na edição da sugestão. Se a sua for diferente, é só trocar.</p>` : ''}`}
-      <p class="err" id="p-err"></p>
+      <p class="err" id="p-err" role="alert"></p>
       <div class="row"><button class="btn sm" style="flex:1">Salvar</button><button type="button" class="btn soft sm" data-act="prog-done">✓ ${esc(P.fim)}</button></div>
     </form>`);
   const list = [...S.nicks.entries()].map(([k, n]) => { const p = S.prog.get(k); return { k, nick: n.nick, p: p && p.sid === R.winner ? p : null }; })
@@ -2232,7 +2260,8 @@ app.addEventListener('input', e => {
 });
 app.addEventListener('keydown', e => {
   const el = e.target.closest?.('[role=button][data-act]');
-  if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+  if (el && el === e.target && (e.key === 'Enter' || e.key === ' ')) // Enter na sinopse ou no veto, dentro do card, não vota
+    { e.preventDefault(); el.click(); }
   if (e.key === 'Escape') hideSugg();
 });
 
