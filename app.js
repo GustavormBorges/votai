@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=30';
+import * as CFG from './config.js?v=31';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -73,6 +73,8 @@ let lastFocus = null;
 app.addEventListener('focusin', e => { lastFocus = e.target; });
 {
   const boxes = [$('#alert'), $('#modal')], isOpen = el => el.classList.contains('on');
+  // saiu do campo por conta própria: fechar um aviso depois não pode puxar o foco (e o teclado) de volta
+  app.addEventListener('focusout', e => { if (!e.relatedTarget && !boxes.some(isOpen)) lastFocus = null; });
   const sync = () => {
     const el = boxes.find(isOpen), was = app.inert;
     app.inert = !!el;
@@ -540,10 +542,12 @@ function put(id, sig, fn) {
   const st = S.room?.status || '';
   const dirty = ['host', 'mine'].includes(id) && el.dataset.st === st ? [...el.querySelectorAll('input[id]:not([type=hidden]),select[id],textarea[id]')].filter(f =>
     f.type === 'checkbox' ? f.checked !== f.defaultChecked : f.tagName === 'SELECT' ? f.value !== (([...f.options].find(o => o.defaultSelected) || f.options[0])?.value) : f.value !== f.defaultValue) : [];
+  const draft = dirty.some(f => f.id === 'n-title') ? [$('#n-cover')?.value, $('#n-pages')?.value] : null; // capa e páginas da sugestão escolhida
   // e o foco, pra quem navega pelo teclado
   const a = document.activeElement, same = a && el.contains(a) ? selOf(a) : '';
   el.dataset.sig = s; el.dataset.st = st; el.innerHTML = fn();
   for (const f of dirty) { const n = document.getElementById(f.id); if (n && n.type === f.type) { if (f.type === 'checkbox') n.checked = f.checked; else n.value = f.value; } }
+  if (draft && $('#n-title')) { setCover(draft[0] || ''); const pg = $('#n-pages'); if (pg) pg.value = draft[1] || ''; }
   const dl = el.querySelector('#dl-custom'); if (dl) dl.hidden = el.querySelector('#dl-sel')?.value !== 'custom';
   if (same) el.querySelector(same)?.focus({ preventScroll: true });
   if (open.size) el.querySelectorAll('details[data-k]').forEach(d => { if (open.has(d.dataset.k)) d.open = true; });
@@ -1881,6 +1885,7 @@ async function hostAction(act) {
     const v = $('#dl-sel')?.value;
     if (!v) throw new UserErr('Escolha o prazo antes de salvar.');
     const deadline = v === 'none' ? null : readDeadline();
+    $('#dl-sel').value = ''; // já foi usado: o redesenho não deve repor a escolha
     await updateDoc(rref(), { deadline });
     toast(deadline ? 'Prazo salvo.' : 'Prazo removido.');
   } else if (act === 'poke') {
@@ -2139,10 +2144,14 @@ async function share() {
 /* ================= eventos ================= */
 async function guarded(btn, fn) {
   if (S.busy) return;
+  const had = btn && document.activeElement === btn;
   S.busy = true; if (btn) btn.disabled = true;
   try { await fn(); }
   catch (e) { const msg = errMsg(e); const errEl = btn?.closest('form')?.querySelector('.err'); if (errEl) errEl.textContent = msg; else toast(msg); }
-  finally { S.busy = false; if (btn && btn.isConnected) btn.disabled = false; }
+  finally {
+    S.busy = false;
+    if (btn && btn.isConnected) { btn.disabled = false; if (had && document.activeElement === document.body) btn.focus({ preventScroll: true }); }
+  }
 }
 
 app.addEventListener('click', e => {
