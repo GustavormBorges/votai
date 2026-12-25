@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=28';
+import * as CFG from './config.js?v=29';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -298,8 +298,24 @@ function renderJoin(msg) {
   stopRoom();
   const R = S.room, t = TH();
   applyTheme(R.theme);
+  const form = (title, text, hint) => `
+  <form class="box stack" data-form="join" autocomplete="off" novalidate style="margin-top:18px">
+    <h2>${title}</h2>
+    <p class="muted">${text}</p>
+    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: Bia" required autocapitalize="off"></label>
+    <label>PIN (4 números + 1 letra no final) <span class="hint">${hint}</span>
+      <input id="j-pin" inputmode="text" maxlength="8" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+    <p class="err" id="j-err" role="alert">${esc(msg || '')}</p>
+    <button class="btn block">Entrar</button>
+  </form>`;
+  // sala fora do ar ou encerrada: ninguém novo entra, mas quem já participava volta com o PIN (inclusive o host)
+  const back = () => form('Já participava?', 'Volte com o seu apelido e o seu PIN.', 'O mesmo que você criou quando entrou.');
+  if (R.trashedAt) {
+    app.innerHTML = headerHTML(false) + `<div class="banner"><h2>Sala na lixeira</h2><p class="muted">O host mandou esta sala para a lixeira. Se ele restaurar, ela volta ao ar.</p></div>` + back();
+    return;
+  }
   if (R.status === 'done') {
-    app.innerHTML = headerHTML(false) + `<div class="banner"><h2>Essa sessão já foi encerrada</h2></div><div id="spect"></div>`;
+    app.innerHTML = headerHTML(false) + `<div class="banner"><h2>Essa sessão já foi encerrada</h2></div>${msg ? back() : ''}<div id="spect"></div>${msg ? '' : back()}`;
     // mostra o resultado para quem só está olhando
     getDocs(rcol('items')).then(qs => {
       S.items = new Map(qs.docs.map(d => [d.id, d.data()]));
@@ -307,16 +323,8 @@ function renderJoin(msg) {
     }).catch(() => {});
     return;
   }
-  app.innerHTML = headerHTML(false) + `
-  <form class="box stack" data-form="join" autocomplete="off" novalidate style="margin-top:18px">
-    <h2>Entrar na sala</h2>
-    <p class="muted">${esc(t.ask)} No Votaí, cada pessoa indica uma opção e todo mundo vota em segredo. Não precisa de conta.</p>
-    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: Bia" required autocapitalize="off"></label>
-    <label>PIN (4 números + 1 letra no final) <span class="hint">Invente um agora: ele serve pra voltar à sala de outro aparelho. Já entrou antes? Use o mesmo apelido e o mesmo PIN.</span>
-      <input id="j-pin" inputmode="text" maxlength="8" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
-    <p class="err" id="j-err">${esc(msg || '')}</p>
-    <button class="btn block">Entrar</button>
-  </form>`;
+  app.innerHTML = headerHTML(false) + form('Entrar na sala', `${esc(t.ask)} No Votaí, cada pessoa indica uma opção e todo mundo vota em segredo. Não precisa de conta.`,
+    'Invente um agora: ele serve pra voltar à sala de outro aparelho. Já entrou antes? Use o mesmo apelido e o mesmo PIN.');
 }
 
 // PIN: 4 números + 1 letra maiúscula no final (ex.: 4927G).
@@ -378,7 +386,8 @@ async function doJoin(nickRaw, pinRaw) {
     catch (e) {
       if (e.code === 'permission-denied') {
         const fresh = await getDoc(rref());
-        if (fresh.exists() && fresh.data().status === 'done') throw new UserErr('Essa sessão já foi encerrada.');
+        if (fresh.exists() && fresh.data().trashedAt) throw new UserErr('Essa sala está na lixeira: só quem já participava consegue voltar.');
+        if (fresh.exists() && fresh.data().status === 'done') throw new UserErr('Essa sessão já foi encerrada: só quem já participava consegue voltar.');
         throw new UserErr('Alguém acabou de pegar esse apelido. Tenta outro.');
       }
       throw e;
@@ -455,10 +464,11 @@ function openRoom() {
   S.slowT = setTimeout(() => { if (!S.mounted && my === S.nav) toast('A conexão está lenta… aguarde mais um pouco.'); }, 10000);
   // soft: se essa parte falhar (ex.: regras antigas), a sala abre mesmo assim, só sem esse recurso
   const listen = (ref, key, fn, soft = false) => {
-    const off = onSnapshot(ref, snap => { if (my !== S.nav) return; fn(snap); S.ready[key] = true; update(); },
+    const off = onSnapshot(ref, { includeMetadataChanges: key === 'room' }, snap => { if (my !== S.nav) return; fn(snap); S.ready[key] = true; update(); },
       e => {
         if (my !== S.nav) return; console.error(key, e);
-        if (soft) { S.ready[key] = true; update(); } else toast(errMsg(e));
+        if (soft) { S.ready[key] = true; update(); }
+        else if (S.room && S.room.status !== 'deleting' && !S.room.trashedAt) toast(errMsg(e)); // sala saindo do ar: não assusta com erro
       });
     S.unsub.push(off);
   };
@@ -471,7 +481,8 @@ function openRoom() {
   }, true);
   listen(rcol('rates'), 'rates', qs => { S.rates = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
   listen(rcol('prog'), 'prog', qs => { S.prog = new Map(qs.docs.map(d => [d.id, d.data()])); }, true);
-  listen(rref(), 'room', s => { S.room = s.exists() ? cleanRoom(s.data()) : null; });
+  // pending: a mudança do host ainda não chegou no servidor, então as regras ainda negariam ler votos e donos
+  listen(rref(), 'room', s => { S.roomPending = s.metadata.hasPendingWrites; S.room = s.exists() ? cleanRoom(s.data()) : null; });
   listen(rcol('nicks'), 'nicks', qs => { S.nicks = new Map(qs.docs.map(d => [d.id, d.data()])); });
   listen(rcol('items'), 'items', qs => {
     const arr = qs.docs.map(d => [d.id, d.data()]);
@@ -496,7 +507,17 @@ function put(id, sig, fn) {
   if (el.dataset.sig === s) return;
   // mantém abertos os <details data-k> que a pessoa abriu (sinopse, configurações, zona de perigo…)
   const open = new Set([...el.querySelectorAll('details[data-k][open]')].map(d => d.dataset.k));
-  el.dataset.sig = s; el.innerHTML = fn();
+  // mantém o que a pessoa já mexeu nos formulários (prazo do host, rascunho da indicação) dentro da mesma fase
+  const st = S.room?.status || '';
+  const dirty = ['host', 'mine'].includes(id) && el.dataset.st === st ? [...el.querySelectorAll('input[id]:not([type=hidden]),select[id],textarea[id]')].filter(f =>
+    f.type === 'checkbox' ? f.checked !== f.defaultChecked : f.tagName === 'SELECT' ? f.value !== (([...f.options].find(o => o.defaultSelected) || f.options[0])?.value) : f.value !== f.defaultValue) : [];
+  // e o foco, pra quem navega pelo teclado
+  const a = document.activeElement, act = a && el.contains(a) ? a : null;
+  const same = act && (act.id ? '#' + CSS.escape(act.id) : act.dataset.act ? `[data-act="${act.dataset.act}"]` + (act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : '') : '');
+  el.dataset.sig = s; el.dataset.st = st; el.innerHTML = fn();
+  for (const f of dirty) { const n = document.getElementById(f.id); if (n && n.type === f.type) { if (f.type === 'checkbox') n.checked = f.checked; else n.value = f.value; } }
+  const dl = el.querySelector('#dl-custom'); if (dl) dl.hidden = el.querySelector('#dl-sel')?.value !== 'custom';
+  if (same) el.querySelector(same)?.focus({ preventScroll: true });
   if (open.size) el.querySelectorAll('details[data-k]').forEach(d => { if (open.has(d.dataset.k)) d.open = true; });
 }
 
@@ -596,7 +617,7 @@ function update() {
     } catch { S.vt = null; renderRoom(R, me); }
   } else renderRoom(R, me);
   // o celular do host faz a apuração
-  if (R.status === 'tally' && isHost()) runTally();
+  if (R.status === 'tally' && isHost() && !S.roomPending) runTally();
 }
 function renderRoom(R, me) {
   if (!R || !me || !S.code || R.status === 'deleting') return;
@@ -670,7 +691,10 @@ function lobbyView() {
     <p>Cada pessoa indica 1 ${esc(t.um)}. As indicações aparecem sem nome; no fim, o host pode revelar quem indicou.${blurOpt !== 'off' ? ` Até a votação abrir, elas ficam escondidas na tela${blurOpt === 'nohost' ? ' (menos pro host)' : ''}.` : ''} Quando todo mundo tiver indicado, o host libera a votação.</p>
     <p class="small pills"><span class="pill">Votação: ${esc(md.label)}</span>${S.room.veto ? '<span class="pill">🚫 Com veto</span>' : ''}${blurOpt !== 'off' ? `<span class="pill">🙈 Indicações escondidas${blurOpt === 'nohost' ? ' (menos pro host)' : ''}</span>` : ''}</p>`);
   const mineIt = mine ? S.items.get(mine) : null;
-  const lost = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
+  const lostAny = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
+  // aviso de uma sessão anterior (antes do último escolhido ir pra estante) não vale mais
+  const lastEnd = [...S.shelf.values()][0]?.at?.toMillis?.() ?? 0;
+  const lost = lostAny && (lostAny.at?.toMillis?.() ?? Infinity) > lastEnd ? lostAny : null;
   put('mine', ['lobby', mine, mineIt?.title, mineIt?.note, mineIt?.cover, mineIt?.desc, S.editing, lost, S.room.theme], () => {
     const lostBox = lost ? `<div class="tiebox" role="alert"><h3>Sua indicação foi desclassificada</h3>
       <p class="muted">${esc(disqText(lost))}</p></div>` : '';
@@ -828,9 +852,10 @@ const fmtDate = d => d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit
 const fmtDay = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
 const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
 const fmtLong = d => d.toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
-function deadlineSelect() {
+// mode: '' ao liberar a votação; 'add'/'change' com ela aberta (salvar sem escolher não apaga o prazo atual)
+function deadlineSelect(mode = '') {
   return `<select id="dl-sel" aria-label="Prazo pra votar">
-    <option value="">Sem prazo</option><option value="60">1 hora</option><option value="180">3 horas</option>
+    <option value="">${mode ? 'Escolha…' : 'Sem prazo'}</option>${mode === 'change' ? '<option value="none">Tirar o prazo</option>' : ''}<option value="60">1 hora</option><option value="180">3 horas</option>
     <option value="720">12 horas</option><option value="1440">24 horas</option><option value="4320">3 dias</option>
     <option value="10080">1 semana</option><option value="custom">Escolher data e hora…</option></select>
     <input type="datetime-local" id="dl-custom" hidden aria-label="Data e hora do prazo">`;
@@ -1593,7 +1618,7 @@ const readInt = id => { const v = String($('#' + id)?.value ?? '').trim(); retur
 /* ---------- revelar quem indicou ---------- */
 function revealCheck() {
   const R = S.room;
-  if (!(R.status === 'done' && R.reveal === R.round)) return;
+  if (S.roomPending || !(R.status === 'done' && R.reveal === R.round)) return;
   const key = `reveal:${S.code}:${R.round}`;
   if (S.revealKey === key) return;
   S.revealKey = key; S.revealMap = null;
@@ -1712,7 +1737,7 @@ function hostView() {
         ${PUSH && notVoted ? `<button class="btn soft block" data-act="poke">👀 Cutucar quem não votou (<span id="poke-n">${notVoted}</span>)</button>` : ''}
         <button class="btn block" data-act="close">Finalizar votação e ver resultado</button>
         <details class="cfg" data-k="dl"><summary class="small">${dl ? 'Mudar o prazo' : 'Colocar prazo'}</summary>
-          <div class="row" style="margin-top:6px">${deadlineSelect()}<button class="btn soft sm" data-act="set-deadline">Salvar prazo</button></div></details>
+          <div class="row" style="margin-top:6px">${deadlineSelect(dl ? 'change' : 'add')}<button class="btn soft sm" data-act="set-deadline">Salvar prazo</button></div></details>
         <button class="btn ghost block sm" data-act="cancel">Cancelar votação</button></div>`;
     }
     if (R.status === 'result' && cr?.totals) {
@@ -1754,6 +1779,7 @@ async function nominate(titleRaw, noteRaw, coverRaw, descRaw, pagesRaw) {
     b.set(ref, { title, note, cover, desc, pages, at: serverTimestamp() });
     b.set(rref('secret', S.myK), { item: ref.id });
     await b.commit();
+    S.editing = false;
     toast('Indicação enviada!');
   }
   update();
@@ -1824,7 +1850,9 @@ async function hostAction(act) {
     const deadline = readDeadline();
     await updateDoc(rref(), { status: 'voting', round, cands, elig: null, vmode: vm, deadline, rounds: [{ r: round, kind: 'geral', cands, elig: null, base: null, vmode: vm, unit: vm === 'rank' ? 'pts' : 'votos', veto: !!R.veto }], winner: null, method: null });
   } else if (act === 'set-deadline') {
-    const deadline = readDeadline();
+    const v = $('#dl-sel')?.value;
+    if (!v) throw new UserErr('Escolha o prazo antes de salvar.');
+    const deadline = v === 'none' ? null : readDeadline();
     await updateDoc(rref(), { deadline });
     toast(deadline ? 'Prazo salvo.' : 'Prazo removido.');
   } else if (act === 'poke') {
@@ -2231,6 +2259,7 @@ app.addEventListener('submit', e => {
       const v = $('#m-at').value, place = cleanText($('#m-place').value, 120);
       const d = v ? new Date(v) : null;
       if (!d || isNaN(d)) throw new UserErr('Escolha a data e a hora.');
+      if (d <= new Date()) throw new UserErr('O encontro precisa ser no futuro.');
       await updateDoc(rref(), { meet: { at: Timestamp.fromDate(d), place } });
       S.meetEdit = false;
       toast('Encontro marcado! Avisando a galera…');
