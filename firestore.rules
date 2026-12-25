@@ -6,6 +6,7 @@ rules_version = '2';
 //  - pins/{k}    PIN de cada apelido: 4 números + 1 letra, ex. 4927G (ninguém lê; só as regras conferem)
 //  - proofs/{uid} PIN digitado por quem está voltando de outro aparelho (ninguém lê; as regras comparam com pins)
 //  - tries/{k}   hora da última tentativa de PIN em cada apelido (freio contra adivinhação: 1 a cada 10 s)
+//  - gone/x      marca de sala apagada: o código não pode ser recriado (os dados antigos ficariam ao alcance do novo host)
 //  - uids/{uid}  qual apelido este aparelho usa
 //  - items/{id}  indicações (públicas, SEM dono)
 //  - secret/{k}  qual indicação é de quem (só o próprio dono lê, até o host revelar no fim da sessão)
@@ -58,10 +59,10 @@ service cloud.firestore {
             || (a == 'tally' && b == 'result') || (a == 'result' && b == 'done') || (a == 'done' && b == 'lobby')))
           || (a in ['lobby', 'result'] && b == 'voting' && d.round == old.round + 1);
       }
-      // revelar só com a sessão já encerrada, e na rodada dela
+      // revelar só com a sessão já encerrada, e na rodada dela; revelado, só some na sessão seguinte
       function revealOk(d, old) {
         let v = d.get('reveal', null);
-        return v == null || v == old.get('reveal', null) || (old.status == 'done' && d.status == 'done' && v == d.round);
+        return v == old.get('reveal', null) || (v == null && d.status != 'done') || (old.status == 'done' && d.status == 'done' && v == d.round);
       }
       function live() { return room().get('trashedAt', null) == null; }
 
@@ -70,6 +71,7 @@ service cloud.firestore {
       function pinPath(k) { return /databases/$(database)/documents/rooms/$(c)/pins/$(k); }
       function uidPath() { return /databases/$(database)/documents/rooms/$(c)/uids/$(request.auth.uid); }
       function proofPath() { return /databases/$(database)/documents/rooms/$(c)/proofs/$(request.auth.uid); }
+      function gonePath() { return /databases/$(database)/documents/rooms/$(c)/gone/x; }
       function triesPath(k) { return /databases/$(database)/documents/rooms/$(c)/tries/$(k); }
       function itemPath(id) { return /databases/$(database)/documents/rooms/$(c)/items/$(id); }
       function secretPath(k) { return /databases/$(database)/documents/rooms/$(c)/secret/$(k); }
@@ -95,6 +97,8 @@ service cloud.firestore {
         && request.resource.data.theme in themes()
         && request.resource.data.status == 'lobby'
         && request.resource.data.round == 0
+        && request.resource.data.get('reveal', null) == null
+        && !exists(gonePath())
         && extrasOk(request.resource.data)
         && request.resource.data.hostK is string
         && getAfter(nickPath(request.resource.data.hostK)).data.uid == request.auth.uid;
@@ -112,7 +116,10 @@ service cloud.firestore {
         && (request.resource.data.elig == null || request.resource.data.elig is list)
         && extrasOk(request.resource.data)
         && trashOk(request.resource.data, resource.data);
-      allow delete: if owns(resource.data.hostK) && resource.data.status == 'deleting';
+      allow delete: if owns(resource.data.hostK) && resource.data.status == 'deleting' && existsAfter(gonePath());
+      match /gone/{x} {
+        allow create: if x == 'x' && hostCleanup() && request.resource.data.keys().hasOnly([]);
+      }
       // prazo: quando passa a hora, qualquer pessoa logada (ou o servidor) pode fechar a votação
       allow update: if signed()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])

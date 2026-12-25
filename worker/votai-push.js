@@ -18,7 +18,7 @@ const DEFAULTS = {
 };
 const DAY = 86400;
 // só os servidores de push dos navegadores (o Worker não manda POST pra endereço qualquer)
-const PUSH_HOSTS = /^(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
 export function pushEndpointOk(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && !u.port && url.length <= 1000 && PUSH_HOSTS.test(u.hostname); } catch { return false; }
 }
@@ -216,6 +216,9 @@ async function cron(env) {
   if (token) console.log('cron uid:', tokenUid(token)); // só o UID do Worker, pra usar nas regras do Firestore
   // 1) votações abertas com prazo
   const voting = await fs.query('rooms', 'status', 'voting', token);
+  // as que vencem primeiro vêm primeiro: fechar tem prioridade sobre lembrar, se o limite do plano grátis acabar no meio
+  const due = d => Date.parse(d.data.deadline) || Infinity;
+  voting.sort((a, b) => due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : 0);
   // uma sala com dados estranhos não pode impedir as outras de fechar
   for (const d of voting) try {
     const R = d.data, room = d.id;
@@ -290,7 +293,7 @@ async function pushTo(env, room, ks, payload) {
   let sent = 0;
   await Promise.all(ks.map(async k => {
     const key = `s:${room}:${k}`;
-    const list = (await env.KV.get(key, 'json')) || [];
+    const list = ((await env.KV.get(key, 'json')) || []).filter(s => pushEndpointOk(s.endpoint));
     if (!list.length) return;
     const keep = [];
     await Promise.all(list.map(async s => {

@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, getDoc, getDocs, query, where, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, getDoc, getDocs, query, where, updateDoc, deleteDoc, setDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { makeEnv, as, ref, seed, WORKER_UID, HOST, ANA, BIA } from './setup.mjs';
 
 let env;
@@ -37,7 +37,26 @@ test('apagar a sala: só o host e só depois de marcar "deleting"', async () => 
   await assertFails(deleteDoc(ref(as(env, ANA))));
   await env.clearFirestore(); await seed(env, { status: 'deleting' });
   await assertFails(deleteDoc(ref(as(env, ANA))));
-  await assertSucceeds(deleteDoc(ref(as(env, HOST))));
+  await assertFails(deleteDoc(ref(as(env, HOST)))); // sem a marca de apagada (gone)
+  const purge = uid => { const db = as(env, uid), b = writeBatch(db); b.set(ref(db, 'gone', 'x'), {}); b.delete(ref(db)); return b.commit(); };
+  await assertFails(purge(ANA));
+  await assertSucceeds(purge(HOST));
+});
+test('código apagado não é recriado (os votos antigos ficariam ao alcance do novo host)', async () => {
+  const create = extra => {
+    const db = as(env, 'uZ'), b = writeBatch(db);
+    b.set(ref(db), { name: 'Sala', theme: 'livros', hostK: 'zeca', status: 'lobby', round: 0, cands: [], elig: null, rounds: [], winner: null, method: null, at: serverTimestamp(), mode: 'single', vmode: 'single', deadline: null, meet: null, ...extra });
+    b.set(ref(db, 'nicks', 'zeca'), { uid: 'uZ', nick: 'zeca', at: serverTimestamp() });
+    b.set(ref(db, 'pins', 'zeca'), { pin: '4927G' });
+    b.set(ref(db, 'uids', 'uZ'), { k: 'zeca' });
+    return b.commit();
+  };
+  await env.clearFirestore();
+  await assertFails(create({ reveal: 1 }));  // sala que se revelaria sozinha
+  await env.withSecurityRulesDisabled(ctx => setDoc(ref(ctx.firestore(), 'gone', 'x'), {}));
+  await assertFails(create());
+  await env.clearFirestore();
+  await assertSucceeds(create());
 });
 test('apagar os dados dos outros: só o host, só na limpeza; cada um só sai de si mesmo', async () => {
   await assertFails(deleteDoc(ref(as(env, ANA), 'nicks', 'bia')));

@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=31';
+import * as CFG from './config.js?v=32';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -1998,12 +1998,16 @@ async function purgeRoom(code, R) {
     await b.commit();
   }
   const me = nicks.find(x => x.k === hostK);
-  const b = writeBatch(db);
-  b.delete(roomRef(code, 'pins', hostK));
-  if (me?.uid) { b.delete(roomRef(code, 'uids', me.uid)); b.delete(roomRef(code, 'proofs', me.uid)); }
-  b.delete(roomRef(code, 'nicks', hostK));
-  b.delete(roomRef(code));
-  await b.commit();
+  const last = gone => {
+    const b = writeBatch(db);
+    if (gone) b.set(roomRef(code, 'gone', 'x'), {}); // o código apagado não pode ser recriado
+    b.delete(roomRef(code, 'pins', hostK));
+    if (me?.uid) { b.delete(roomRef(code, 'uids', me.uid)); b.delete(roomRef(code, 'proofs', me.uid)); }
+    b.delete(roomRef(code, 'nicks', hostK));
+    b.delete(roomRef(code));
+    return b.commit();
+  };
+  await last(true).catch(e => { if (e.code !== 'permission-denied') throw e; return last(false); }); // regras antigas não conhecem 'gone'
   removeRecent(code); removeTrash(code);
 }
 // manda a sala pra lixeira / traz de volta (só o host; as regras conferem)

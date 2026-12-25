@@ -119,6 +119,8 @@ test('host não pula pro fim nem revela quem indicou antes da sessão encerrar',
   await assertSucceeds(up({ status: 'done' }));
   await assertFails(up({ reveal: 2 }));
   await assertSucceeds(up({ reveal: 1 }));
+  await assertFails(up({ reveal: null }));   // revelou, leu e escondeu: não
+  await assertSucceeds(up({ status: 'lobby', reveal: null }));
 });
 test('sala sendo apagada não volta', async () => {
   await assertSucceeds(up({ status: 'deleting' }));
