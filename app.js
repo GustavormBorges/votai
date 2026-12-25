@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=25';
+import * as CFG from './config.js?v=26';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -29,9 +29,11 @@ function errMsg(e) {
   if (e instanceof UserErr) return e.message;
   const c = e && e.code;
   if (c === 'permission-denied') return 'Ação não permitida agora (a sala pode ter mudado de fase). Atualize a página.';
-  if (c === 'unavailable' || c === 'deadline-exceeded') return 'Sem conexão com o servidor. Confere sua internet.';
-  if (c === 'auth/operation-not-allowed' || c === 'auth/admin-restricted-operation') return 'O login anônimo não está ativado no Firebase (veja o passo a passo do README).';
-  if (c === 'failed-precondition') return 'O banco de dados ainda não foi criado no Firebase (veja o README).';
+  if (c === 'unavailable' || c === 'deadline-exceeded' || c === 'auth/network-request-failed') return 'Sem conexão com o servidor. Confere sua internet.';
+  if (c === 'auth/operation-not-allowed' || c === 'auth/admin-restricted-operation' || c === 'failed-precondition') {
+    console.error('Firebase sem login anônimo ou sem banco criado (veja o README):', e);
+    return 'O Votaí está fora do ar no momento. Tenta de novo mais tarde.';
+  }
   console.error(e);
   return 'Algo deu errado. Tenta de novo.';
 }
@@ -203,7 +205,7 @@ function renderHome(msg) {
   <div class="hero">
     <button type="button" class="logo" data-act="top" aria-label="Voltar ao topo">${logoSvg()} <span style="font-size:22px">Votaí</span></button>
     <h1>Decide junto, vota em segredo.</h1>
-    <p class="lead">Crie uma sala, cada pessoa indica uma opção e todo mundo vota. Ninguém vê quem indicou nem quem votou em quê.</p>
+    <p class="lead">Crie uma sala, cada pessoa indica uma opção (livro, filme, jogo, comida…) e todo mundo vota. O resultado mostra só os totais, nunca quem votou em quê.</p>
     <div id="install"></div>
   </div>
   <div class="showcase" aria-label="Temas de sala">${showcase}</div>
@@ -215,16 +217,16 @@ function renderHome(msg) {
   </div>
   ${homeTab === 'join' ? `
   <form class="box stack" data-form="gojoin" autocomplete="off">
-    <label>Código da sala<input id="h-code" class="code" maxlength="8" inputmode="text" autocapitalize="characters" placeholder="ABCDE" required></label>
+    <label>Código da sala<input id="h-code" class="code" inputmode="text" autocapitalize="characters" placeholder="ABCDE" required></label>
     <button class="btn block">Entrar</button>
-    <p class="small muted">Recebeu um link? É só abrir que já cai na sala.</p>
+    <p class="small muted">Recebeu um link? É só abrir que já cai na sala. Não precisa de conta.</p>
   </form>` : `
   <form class="box stack" data-form="create" autocomplete="off" novalidate>
     <label>Nome da sala<input id="c-name" maxlength="60" placeholder="Ex.: ${esc((THEMES[homeTheme] || THEMES.geral).room)}" required></label>
     <div class="stack" style="gap:8px"><b style="font-size:15px">Tema</b><div class="themes">${themeOpts}</div></div>
     <label>Como votar<select id="c-mode">${modeOptions('single')}</select></label>
-    <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: Gustavo supremo criador do site" required autocapitalize="off"></label>
-    <label>PIN (4 números + 1 letra no final) <span class="hint">Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
+    <label>Seu apelido na sala<input id="c-nick" maxlength="20" placeholder="Ex.: Bia" required autocapitalize="off"></label>
+    <label>PIN (4 números + 1 letra no final) <span class="hint">Invente um agora. Serve pra você voltar à sala de outro aparelho. Não use senha de banco.</span>
       <input id="c-pin" inputmode="text" maxlength="6" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
     <p class="err" id="c-err"></p>
     <button class="btn block">Criar sala</button>
@@ -247,7 +249,7 @@ async function enterRoom(code) {
   try {
     const rs = await getDoc(rref());
     if (my !== S.nav) return;
-    if (!rs.exists()) { removeRecent(code); return renderHome(`Não achei a sala ${code}. Confere o código?`); }
+    if (!rs.exists()) { removeRecent(code); return renderHome(`Não achei a sala ${code}. Confere o código ou pede o link de novo pra quem criou.`); }
     S.room = rs.data(); applyTheme(S.room.theme);
     const k = await myMembership();
     if (my !== S.nav) return;
@@ -272,7 +274,7 @@ function headerHTML(withMe) {
       <div class="kicker">${ico(R.theme)}<span>${esc(t.label)}</span></div>
       <h1>${esc(R.name)}</h1>
       <div class="meta">
-        <button class="pill" data-act="share">${ico('share', 16)} Código <b style="letter-spacing:.12em">${esc(S.code)}</b></button>
+        <button class="pill" data-act="share">${ico('share', 16)} Convidar · <b style="letter-spacing:.12em">${esc(S.code)}</b></button>
         ${me ? `<button class="pill me-pill" data-act="avatar" aria-label="Trocar seu avatar">${avatarHTML(S.myK, 22)}${R.hostK === S.myK ? ico('crown', 14) + ' host · ' : ''}${esc(me.nick)}</button>` : ''}
       </div>
     </div>
@@ -296,9 +298,9 @@ function renderJoin(msg) {
   app.innerHTML = headerHTML(false) + `
   <form class="box stack" data-form="join" autocomplete="off" novalidate style="margin-top:18px">
     <h2>Entrar na sala</h2>
-    <p class="muted">${esc(t.ask)}</p>
-    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: Gustavo supremo criador do site" required autocapitalize="off"></label>
-    <label>PIN (4 números + 1 letra no final) <span class="hint">Se você já entrou de outro aparelho, use o mesmo apelido e o mesmo PIN.</span>
+    <p class="muted">${esc(t.ask)} No Votaí, cada pessoa indica uma opção e todo mundo vota em segredo. Não precisa de conta.</p>
+    <label>Seu apelido<input id="j-nick" maxlength="20" placeholder="Ex.: Bia" required autocapitalize="off"></label>
+    <label>PIN (4 números + 1 letra no final) <span class="hint">Invente um agora: ele serve pra voltar à sala de outro aparelho. Já entrou antes? Use o mesmo apelido e o mesmo PIN.</span>
       <input id="j-pin" inputmode="text" maxlength="8" placeholder="4927G" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
     <p class="err" id="j-err">${esc(msg || '')}</p>
     <button class="btn block">Entrar</button>
@@ -647,7 +649,7 @@ function lobbyView() {
   const md = MODES[S.room.mode || 'single'] || MODES.single;
   const blurOpt = S.room.blur || 'off';
   put('banner', ['lobby', t.ask, md.short, !!S.room.veto, blurOpt], () => `<h2>${esc(t.ask)}</h2>
-    <p>Cada pessoa indica 1 ${esc(t.um)}. Ninguém vê quem indicou o quê${blurOpt !== 'off' ? `, e as indicações ficam escondidas ${blurOpt === 'nohost' ? '(menos pro host) ' : ''}até a votação abrir` : ''}. Quando todo mundo tiver indicado, o host libera a votação.</p>
+    <p>Cada pessoa indica 1 ${esc(t.um)}. As indicações aparecem sem nome; no fim, o host pode revelar quem indicou.${blurOpt !== 'off' ? ` Até a votação abrir, elas ficam escondidas na tela${blurOpt === 'nohost' ? ' (menos pro host)' : ''}.` : ''} Quando todo mundo tiver indicado, o host libera a votação.</p>
     <p class="small pills"><span class="pill">Votação: ${esc(md.label)}</span>${S.room.veto ? '<span class="pill">🚫 Com veto</span>' : ''}${blurOpt !== 'off' ? `<span class="pill">🙈 Indicações escondidas${blurOpt === 'nohost' ? ' (menos pro host)' : ''}</span>` : ''}</p>`);
   const mineIt = mine ? S.items.get(mine) : null;
   const lost = (!mine && S.secret?.item) ? S.disq.get(S.secret.item) || null : null;
@@ -1653,7 +1655,8 @@ function peopleView() {
       const inner = `${avatarHTML(k, 26)}${k === S.room.hostK ? `<span class="crown">${ico('crown', 13)}</span>` : ''}${esc(n.nick)}${k === S.myK ? ' (você)' : ''}`;
       return k === S.myK ? `<button class="me" data-act="avatar" title="Trocar seu avatar">${inner}</button>` : `<span>${inner}</span>`;
     }).join('')}</div>
-    <p class="small muted" style="margin:6px 0 0">Toque no seu nome pra escolher um avatar.</p>`);
+    <p class="small muted" style="margin:6px 0 0">Toque no seu nome pra escolher um avatar.</p>
+    ${list.length === 1 ? `<div class="box row" style="justify-content:space-between"><div style="flex:1;min-width:180px"><b>Só tem você por aqui.</b><div class="small muted">Mande o convite pro grupo: quem abrir o link já cai na sala.</div></div><button class="btn" data-act="share">Convidar</button></div>` : ''}`);
 }
 
 /* ---------- controles do host ---------- */
@@ -1868,7 +1871,7 @@ async function hostAction(act) {
 }
 
 async function shareLink() {
-  const url = linkFor(S.code), text = `Entra na sala "${S.room.name}" no Votaí (código ${S.code})`;
+  const url = linkFor(S.code), text = `Bora decidir juntos? Entra na sala "${S.room.name}" no Votaí, indica a sua opção e vota em segredo. Não precisa de conta. Código: ${S.code}`;
   if (navigator.share) {
     try { await navigator.share({ title: 'Votaí', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
@@ -2190,7 +2193,8 @@ app.addEventListener('submit', e => {
   const kind = f.dataset.form, btn = f.querySelector('button:not([type=button])');
   const errEl = f.querySelector('.err'); if (errEl) errEl.textContent = '';
   if (kind === 'gojoin') {
-    const c = $('#h-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const raw = $('#h-code').value; // aceita o código ou o link inteiro do convite
+    const c = (raw.match(/[?&]sala=([^&#]+)/i)?.[1] || raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     if (c.length < 4) return toast('Digite o código da sala.');
     go(c); return;
   }

@@ -1,6 +1,6 @@
 # Votaí 🗳️
 
-**Salas de votação em grupo com voto secreto.** Cada pessoa indica uma opção (um livro, um filme, uma série…), todo mundo vota e ninguém fica sabendo quem indicou nem quem votou em quê.
+**Salas de votação em grupo com voto secreto.** Cada pessoa indica uma opção (um livro, um filme, uma série…), todo mundo vota e o resultado mostra só os totais, nunca quem votou em quê. As indicações aparecem sem nome; no fim, o host pode revelar quem indicou.
 
 👉 **Acesse:** https://gustavormborges.github.io/votai/
 

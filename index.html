@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Votaí — salas de votação</title>
-<meta name="description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais.">
+<meta name="description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais. Grátis e sem conta.">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="Votaí">
 <meta property="og:title" content="Votaí — Decide junto, vota em segredo.">
-<meta property="og:description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais.">
+<meta property="og:description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo. Livros, filmes, séries, jogos e mais. Grátis e sem conta.">
 <meta property="og:url" content="https://gustavormborges.github.io/votai/">
 <meta property="og:image" content="https://gustavormborges.github.io/votai/icons/og.png">
 <meta property="og:image:type" content="image/png">
@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="Crie uma sala, cada um indica uma opção e todo mundo vota em segredo.">
 <meta name="twitter:image" content="https://gustavormborges.github.io/votai/icons/og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a5cff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest?v=25">
+<link rel="manifest" href="manifest.webmanifest?v=26">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -382,8 +382,8 @@ details.hist{margin-top:16px}
 details.hist summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 
 /* ---------- toast / modal ---------- */
-#toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-160%);max-width:min(92vw,440px);padding:12px 16px;border-radius:14px;background:#111;color:#fff;font-weight:600;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:transform .25s;z-index:50;text-align:center}
-#toast.on{transform:translate(-50%,0)}
+#toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-160%);max-width:min(92vw,440px);padding:12px 16px;border-radius:14px;background:#111;color:#fff;font-weight:600;font-size:15px;transition:transform .25s;z-index:50;text-align:center}
+#toast.on{transform:translate(-50%,0);box-shadow:0 10px 30px rgba(0,0,0,.3)}
 #modal,#alert{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;place-items:end center;z-index:40;padding:16px}
 #modal.on,#alert.on{display:grid}
 #alert{z-index:45}
@@ -627,6 +627,6 @@ body[data-theme=viagem] .res .bar i::after{content:"✈️";position:absolute;ri
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="alert" role="alertdialog" aria-modal="true"></div>
 <noscript><p style="padding:20px">Ative o JavaScript para usar o Votaí.</p></noscript>
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26" onerror="document.querySelector('.boot').innerHTML='<div><p>Não deu pra carregar o Votaí. Confere sua internet e tenta de novo.</p><button class=btn onclick=location.reload()>Tentar de novo</button></div>'"></script>
 </body>
 </html>
