@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=27';
+import * as CFG from './config.js?v=28';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -384,12 +384,17 @@ async function doJoin(nickRaw, pinRaw) {
       throw e;
     }
   } else if (ns.data().uid !== S.uid) {
-    b.set(rref('proofs', S.uid), { k, pin });
+    // 1º grava o PIN digitado (as regras aceitam 1 tentativa a cada 10 s por apelido), depois assume o apelido
+    const p = writeBatch(db);
+    p.set(rref('proofs', S.uid), { k, pin });
+    p.set(rref('tries', k), { at: serverTimestamp() });
+    const sent = await p.commit().then(() => true, e => { if (e.code !== 'permission-denied') throw e; return false; });
+    if (!sent) b.set(rref('proofs', S.uid), { k, pin }); // regras antigas no Firebase: tudo num envio só
     b.update(nref, { uid: S.uid });
     b.set(rref('uids', S.uid), { k });
     try { await b.commit(); }
     catch (e) {
-      if (e.code === 'permission-denied') throw new UserErr(`O apelido "${ns.data().nick}" já está na sala. Se ele é seu, o PIN não confere; se não, escolha outro.`);
+      if (e.code === 'permission-denied') throw new UserErr(`O apelido "${ns.data().nick}" já está na sala. Se ele é seu, o PIN não confere (espere 10 segundos pra tentar de novo); se não, escolha outro.`);
       throw e;
     }
   } else {
@@ -1914,6 +1919,8 @@ async function purgeRoom(code, R) {
   const hostK = R.hostK;
   if (R.status !== 'deleting') await updateDoc(roomRef(code), { status: 'deleting' });
   const nicks = (await getDocs(roomCol(code, 'nicks'))).docs.map(d => ({ k: d.id, uid: d.data().uid }));
+  // freio do PIN: em lote separado, porque as regras antigas não conhecem 'tries'
+  await Promise.all(nicks.map(({ k }) => deleteDoc(roomRef(code, 'tries', k)).catch(() => {})));
   const refs = [];
   for (const col of ['items', 'disq', 'shelf', 'voted', 'reads', 'rates', 'prog']) {
     try { (await getDocs(roomCol(code, col))).forEach(d => refs.push(d.ref)); } catch {}
@@ -1997,6 +2004,7 @@ async function leaveRoom(code, k, R, newHostK = null) {
     const it = sec?.exists() ? sec.data().item : null;
     if (it && (await getDoc(roomRef(code, 'items', it))).exists()) b.delete(roomRef(code, 'items', it));
   }
+  await deleteDoc(roomRef(code, 'tries', k)).catch(() => {}); // regras antigas não conhecem 'tries'
   try { (await getDocs(query(roomCol(code, 'rates'), where('k', '==', k)))).forEach(d => b.delete(d.ref)); } catch {}
   for (const p of [['secret', k], ['reads', k], ['ballots', k], ['voted', k], ['prog', k], ['pins', k], ['uids', S.uid], ['proofs', S.uid], ['nicks', k]]) b.delete(roomRef(code, ...p));
   await b.commit();

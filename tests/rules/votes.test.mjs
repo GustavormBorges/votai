@@ -99,3 +99,44 @@ test('estante, nota e progresso: cada um só no que é seu e com valores válido
   const prog = pct => setDoc(ref(as(env, ANA), 'prog', 'ana'), { sid: 'i1', unit: 'pag', cur: 87, tot: 320, pct, at: serverTimestamp() });
   await assertSucceeds(prog(27)); await assertFails(prog(90));
 });
+
+// ---- o host só anda pra frente (sem espiar e voltar) ----
+const up = data => updateDoc(ref(as(env, HOST)), data);
+test('host não fecha, lê os votos e reabre a mesma rodada', async () => {
+  await assertSucceeds(up({ status: 'tally' }));
+  await assertFails(up({ status: 'voting' }));
+  await assertFails(up({ status: 'voting', round: 2 }));
+  await assertFails(up({ status: 'lobby' }));
+  await assertSucceeds(up({ status: 'result' }));
+});
+test('host não pula pro fim nem revela quem indicou antes da sessão encerrar', async () => {
+  await room({ status: 'lobby' });
+  await assertFails(up({ status: 'done' }));
+  await assertFails(up({ status: 'done', reveal: 1 }));
+  await assertFails(up({ reveal: 1 }));
+  await room({ status: 'result' });
+  await assertFails(up({ status: 'done', reveal: 1 }));
+  await assertSucceeds(up({ status: 'done' }));
+  await assertFails(up({ reveal: 2 }));
+  await assertSucceeds(up({ reveal: 1 }));
+});
+test('sala sendo apagada não volta', async () => {
+  await assertSucceeds(up({ status: 'deleting' }));
+  await assertFails(up({ status: 'voting' }));
+});
+test('o caminho normal do host continua livre (cancelar, minerva, desempate, nova sessão)', async () => {
+  await room({ status: 'lobby', round: 0 });
+  for (const d of [
+    { status: 'voting', round: 1 }, { status: 'lobby' },                       // abriu e cancelou
+    { status: 'voting', round: 2 }, { status: 'tally' }, { status: 'result' },
+    { status: 'voting', round: 3, elig: ['host'] }, { status: 'result', elig: null }, // minerva cancelada
+    { status: 'voting', round: 4 }, { status: 'tally' }, { status: 'result' }, { winner: 'i1', method: 'sorteio' },
+    { status: 'done' }, { reveal: 4 }, { status: 'lobby', reveal: null }, { status: 'voting', round: 5 },
+  ]) await assertSucceeds(up(d));
+});
+test('indicação nova só com a hora do servidor', async () => {
+  await room({ status: 'lobby' });
+  const nominate = at => { const db = as(env, HOST), b = writeBatch(db); b.set(ref(db, 'items', 'i9'), { title: 'X', note: '', cover: '', desc: '', pages: 0, at }); b.set(ref(db, 'secret', 'host'), { item: 'i9' }); return b.commit(); };
+  await assertFails(nominate({ toMillis: 'x' }));
+  await assertSucceeds(nominate(serverTimestamp()));
+});

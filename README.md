@@ -77,8 +77,9 @@ A segurança não depende só da tela. Ela é garantida pelas **regras do Firest
 - **Quem indicou o quê** só pode ser lido pela própria pessoa. Nem o host lê, a não ser que ele escolha **revelar pra todo mundo** no fim da sessão. Se a pessoa ativar as notificações, o servidor de push também guarda essa ligação por até 30 dias, só pra conseguir avisar quem teve a indicação desclassificada. Quando uma indicação é desclassificada, o aviso chega só pra quem indicou, sem revelar quem é.
 - **As marcações de "Já li" são públicas** (com o apelido) e ninguém consegue marcar a própria indicação.
 - **Cada voto** só pode ser lido pelo próprio dono. A exceção é o aparelho do host: depois que a votação fecha, ele lê os votos pra somar e mostra apenas os totais. A tela nunca mostra quem votou em quê, mas um host que entenda de programação conseguiria ver isso no próprio aparelho.
-- **O servidor recusa** voto na própria indicação, voto em nome de outra pessoa, voto fora da rodada e voto depois de a votação fechar.
-- **O PIN** fica num registro que nenhum aparelho consegue ler. Quem compara o PIN digitado são as regras do servidor.
+- **O servidor recusa** voto na própria indicação (de quem continua na sala com o mesmo apelido), voto em nome de outra pessoa, voto fora da rodada e voto depois de a votação fechar.
+- **O PIN** fica num registro que nenhum aparelho consegue ler. Quem compara o PIN digitado são as regras do servidor, e só cabe 1 tentativa a cada 10 segundos por apelido.
+- **O host só anda pra frente:** as regras não deixam ele fechar a votação, ler os votos e reabrir a mesma rodada, nem revelar quem indicou antes de encerrar a sessão.
 - **Capas** só são aceitas das fontes conhecidas, e as regras recusam qualquer outro link.
 - **O prazo** é conferido pela hora do servidor do Google: antes da hora, só o host pode fechar a votação.
 

@@ -5,6 +5,7 @@ rules_version = '2';
 //  - nicks/{k}   apelidos da sala (públicos), com o avatar (emoji) opcional
 //  - pins/{k}    PIN de cada apelido: 4 números + 1 letra, ex. 4927G (ninguém lê; só as regras conferem)
 //  - proofs/{uid} PIN digitado por quem está voltando de outro aparelho (ninguém lê; as regras comparam com pins)
+//  - tries/{k}   hora da última tentativa de PIN em cada apelido (freio contra adivinhação: 1 a cada 10 s)
 //  - uids/{uid}  qual apelido este aparelho usa
 //  - items/{id}  indicações (públicas, SEM dono)
 //  - secret/{k}  qual indicação é de quem (só o próprio dono lê, até o host revelar no fim da sessão)
@@ -49,6 +50,19 @@ service cloud.firestore {
           || t == null
           || (t == request.time && old.status != 'deleting' && d.status != 'deleting');
       }
+      // o host só anda pra frente: sem isso ele fecharia a votação, leria os votos (ou quem indicou) e voltaria sem rastro
+      function stepOk(d, old) {
+        let a = old.status; let b = d.status; let same = d.round == old.round;
+        return (same && (a == b || (b == 'deleting' && a != 'deleting')
+            || (a == 'voting' && b in ['tally', 'lobby', 'result'])
+            || (a == 'tally' && b == 'result') || (a == 'result' && b == 'done') || (a == 'done' && b == 'lobby')))
+          || (a in ['lobby', 'result'] && b == 'voting' && d.round == old.round + 1);
+      }
+      // revelar só com a sessão já encerrada, e na rodada dela
+      function revealOk(d, old) {
+        let v = d.get('reveal', null);
+        return v == null || v == old.get('reveal', null) || (old.status == 'done' && d.status == 'done' && v == d.round);
+      }
       function live() { return room().get('trashedAt', null) == null; }
 
       function roomPath() { return /databases/$(database)/documents/rooms/$(c); }
@@ -56,6 +70,7 @@ service cloud.firestore {
       function pinPath(k) { return /databases/$(database)/documents/rooms/$(c)/pins/$(k); }
       function uidPath() { return /databases/$(database)/documents/rooms/$(c)/uids/$(request.auth.uid); }
       function proofPath() { return /databases/$(database)/documents/rooms/$(c)/proofs/$(request.auth.uid); }
+      function triesPath(k) { return /databases/$(database)/documents/rooms/$(c)/tries/$(k); }
       function itemPath(id) { return /databases/$(database)/documents/rooms/$(c)/items/$(id); }
       function secretPath(k) { return /databases/$(database)/documents/rooms/$(c)/secret/$(k); }
       function ballotPath(k) { return /databases/$(database)/documents/rooms/$(c)/ballots/$(k); }
@@ -91,7 +106,8 @@ service cloud.firestore {
         && request.resource.data.theme in themes()
         && request.resource.data.status in ['lobby', 'voting', 'tally', 'result', 'done', 'deleting']
         && request.resource.data.round is int
-        && request.resource.data.round >= resource.data.round
+        && stepOk(request.resource.data, resource.data)
+        && revealOk(request.resource.data, resource.data)
         && request.resource.data.cands is list
         && (request.resource.data.elig == null || request.resource.data.elig is list)
         && extrasOk(request.resource.data)
@@ -118,13 +134,15 @@ service cloud.firestore {
           && !(getAfter(roomPath()).data.status in ['done', 'deleting'])
           && getAfter(roomPath()).data.get('trashedAt', null) == null
           && existsAfter(pinPath(k))
+          // apelido recriado não herda a indicação nem o voto de quem usava antes
+          && !exists(secretPath(k)) && !exists(ballotPath(k))
           && getAfter(uidPath()).data.k == k;
-        // voltar com o mesmo apelido em outro aparelho (precisa do PIN certo)
+        // voltar com o mesmo apelido em outro aparelho: o PIN digitado foi gravado ANTES, em proofs (com o freio de tries)
         allow update: if signed()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid'])
           && request.resource.data.uid == request.auth.uid
-          && getAfter(proofPath()).data.k == k
-          && getAfter(proofPath()).data.pin == get(pinPath(k)).data.pin
+          && get(proofPath()).data.k == k
+          && get(proofPath()).data.pin == get(pinPath(k)).data.pin
           && getAfter(uidPath()).data.k == k;
         // trocar o próprio avatar (um emoji; vazio = volta pras iniciais)
         allow update: if owns(k)
@@ -151,8 +169,21 @@ service cloud.firestore {
         allow create, update: if signed() && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['k', 'pin'])
           && request.resource.data.k is string
-          && request.resource.data.pin is string;
+          && request.resource.data.pin is string
+          && getAfter(triesPath(request.resource.data.k)).data.at == request.time;
         allow delete: if hostCleanup() || (signed() && uid == request.auth.uid);
+      }
+
+      // cada PIN digitado custa uma escrita aqui, e só cabe 1 a cada 10 s por apelido (não importa de qual aparelho)
+      match /tries/{k} {
+        allow read: if false;
+        allow create, update: if signed()
+          && exists(nickPath(k))
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && getAfter(proofPath()).data.k == k
+          && (resource == null || request.time > resource.data.at + duration.value(10, 's'));
+        allow delete: if hostCleanup() || owns(k);
       }
 
       match /uids/{uid} {
@@ -180,6 +211,7 @@ service cloud.firestore {
           && room().status == 'lobby'
           && live()
           && validItem()
+          && request.resource.data.at == request.time
           && getAfter(secretPath(myK())).data.item == id;
         allow update: if isMember()
           && room().status == 'lobby'

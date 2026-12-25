@@ -17,6 +17,11 @@ const DEFAULTS = {
   ORIGINS: 'https://gustavormborges.github.io',
 };
 const DAY = 86400;
+// só os servidores de push dos navegadores (o Worker não manda POST pra endereço qualquer)
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
+export function pushEndpointOk(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && !u.port && url.length <= 1000 && PUSH_HOSTS.test(u.hostname); } catch { return false; }
+}
 
 const THEMES = {
   livros: { um: 'livro', o: 'o', seen: ['já leu', 'já leram'] },
@@ -80,7 +85,7 @@ async function handleSub(env, fs, room, body) {
   const token = String(body.token || '');
   const sub = body.sub || {};
   if (!/^[a-z0-9_.-]{2,20}$/.test(k)) throw httpErr(400, 'apelido inválido');
-  if (!sub.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) throw httpErr(400, 'inscrição inválida');
+  if (!pushEndpointOk(String(sub.endpoint || '')) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) throw httpErr(400, 'inscrição inválida');
   const uid = tokenUid(token);
   if (!uid) throw httpErr(401, 'token inválido');
   // O próprio Firestore confere o token: uids/{uid} só é legível pelo dono.
@@ -116,12 +121,12 @@ async function handleNotify(env, fs, cfg, room, body) {
     const item = String(body.item || '').slice(0, 64);
     if (!/^[A-Za-z0-9]{10,40}$/.test(item)) throw httpErr(400, 'item inválido');
     const dkey = `n:d:${room}:${item}`;
-    if (await env.KV.get(dkey)) return { ok: true, skipped: 'já enviado' };
+    if (await env.KV.get(dkey)) return { ok: true };
     const d = await fs.get(`rooms/${room}/disq/${item}`);
     if (!d) throw httpErr(404, 'desclassificação não encontrada');
     const owner = await env.KV.get(`o:${room}:${item}`);
     await env.KV.put(dkey, '1', { expirationTtl: 7 * DAY });
-    if (!owner) return { ok: true, sent: 0, reason: 'dono sem notificações' };
+    if (!owner) return { ok: true }; // a resposta é sempre igual: dizer se foi enviado ajudaria a descobrir quem indicou
     let text;
     const by = Array.isArray(d.by) ? d.by.slice(0, 20) : [];
     if (d.why === 'lido' && by.length) {
@@ -130,8 +135,8 @@ async function handleNotify(env, fs, cfg, room, body) {
     } else {
       text = `O host removeu "${d.title}" da lista. Indique outr${t.o} ${t.um}.`;
     }
-    const sent = await pushTo(env, room, [owner], { title: 'Sua indicação foi desclassificada', body: text, tag: 'votai-disq', url: link });
-    return { ok: true, sent };
+    await pushTo(env, room, [owner], { title: 'Sua indicação foi desclassificada', body: text, tag: 'votai-disq', url: link });
+    return { ok: true };
   }
 
   if (body.type === 'minerva') {
@@ -206,12 +211,13 @@ async function cron(env) {
   const fs = firestore(cfg);
   const now = Date.now();
   const out = { closed: 0, reminded: 0, meet: 0 };
-  // login do próprio Worker: as regras vão passar a pedir login pra listar salas (se falhar, segue sem e avisa no log)
+  // login do próprio Worker: as regras só deixam este login listar as salas
   const token = await anonToken(env, cfg).catch(e => { console.log('cron: login anônimo falhou:', e && e.message); return null; });
   if (token) console.log('cron uid:', tokenUid(token)); // só o UID do Worker, pra usar nas regras do Firestore
   // 1) votações abertas com prazo
   const voting = await fs.query('rooms', 'status', 'voting', token);
-  for (const d of voting) {
+  // uma sala com dados estranhos não pode impedir as outras de fechar
+  for (const d of voting) try {
     const R = d.data, room = d.id;
     if (isTrashed(R)) continue; // sala na lixeira não fecha nem avisa
     const dl = R.deadline ? Date.parse(R.deadline) : NaN;
@@ -237,10 +243,10 @@ async function cron(env) {
       const left = mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ' ' + (mins % 60) + 'min' : ''}` : `${mins} min`;
       out.reminded += await pushTo(env, room, missing, { title: `⏰ Faltam ${left} pra votação fechar`, body: `Sala "${R.name}": você ainda não votou.`, tag: 'votai-prazo', url: link });
     }
-  }
+  } catch (e) { console.log('cron: sala', d.id, e && e.message); }
   // 2) encontros nas próximas 24h (lembrete na véspera)
   const soon = await fs.queryRange('rooms', 'meet.at', new Date(now).toISOString(), new Date(now + 24 * 3600e3).toISOString(), token);
-  for (const d of soon) {
+  for (const d of soon) try {
     const R = d.data, room = d.id;
     if (R.status !== 'done' || isTrashed(R)) continue;
     const at = R.meet && R.meet.at ? Date.parse(R.meet.at) : NaN;
@@ -250,7 +256,7 @@ async function cron(env) {
     await env.KV.put(key, '1', { expirationTtl: 3 * DAY });
     const title = R.winner ? ((await fs.get(`rooms/${room}/items/${R.winner}`))?.title || '') : '';
     out.meet += await pushTo(env, room, await members(fs, room), { title: '📅 O encontro é amanhã (ou hoje)!', body: `${title ? title + ': ' : ''}${fmtWhen(at)}${R.meet.place ? ' · ' + R.meet.place : ''}`, tag: 'votai-meet', url: `${cfg.SITE}?sala=${room}` });
-  }
+  } catch (e) { console.log('cron: encontro', d.id, e && e.message); }
   return out;
 }
 
