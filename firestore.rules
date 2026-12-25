@@ -4,10 +4,11 @@ rules_version = '2';
 // Ideia geral:
 //  - nicks/{k}   apelidos da sala (públicos), com o avatar (emoji) opcional
 //  - pins/{k}    PIN de cada apelido: 4 números + 1 letra, ex. 4927G (ninguém lê; só as regras conferem)
+//  - proofs/{uid} PIN digitado por quem está voltando de outro aparelho (ninguém lê; as regras comparam com pins)
 //  - uids/{uid}  qual apelido este aparelho usa
 //  - items/{id}  indicações (públicas, SEM dono)
-//  - secret/{k}  qual indicação é de quem (só o próprio dono lê)
-//  - ballots/{k} voto de cada um (só o próprio dono lê; o host só lê na apuração, sem exibir)
+//  - secret/{k}  qual indicação é de quem (só o próprio dono lê, até o host revelar no fim da sessão)
+//  - ballots/{k} voto de cada um (só o próprio dono lê; o host só lê depois que a votação fecha, sem exibir)
 //  - voted/{k}   só "já votou na rodada N" (pra contar quantos votaram)
 //  - reads/{k}   indicações que a pessoa marcou como "já li" (público)
 //  - disq/{id}   indicação desclassificada pelo host (pra avisar quem indicou)
@@ -210,7 +211,8 @@ service cloud.firestore {
           && !exists(itemPath(resource.data.item))
           && !exists(itemPath(request.resource.data.item))
           && existsAfter(itemPath(request.resource.data.item));
-        allow delete: if hostCleanup() || owns(k);
+        // só sai junto com o apelido: apagar e continuar na sala liberaria votar na própria indicação
+        allow delete: if hostCleanup() || (owns(k) && !existsAfter(nickPath(k)));
       }
 
       // "já li": cada pessoa marca as indicações que já conhece (público, com apelido)
