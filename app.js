@@ -5,7 +5,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, updateDoc, setDoc, deleteDoc,
   writeBatch, onSnapshot, query, where, serverTimestamp, Timestamp
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
-import * as CFG from './config.js?v=32';
+import * as CFG from './config.js?v=33';
 const firebaseConfig = CFG.firebaseConfig;
 
 /* ================= utilidades ================= */
@@ -231,6 +231,11 @@ const logoSvg = () => `<svg width="34" height="34" viewBox="0 0 64 64" aria-hidd
 
 /* ================= HOME ================= */
 let homeTab = 'join', homeTheme = 'livros';
+// a mesma cartela que a sala usa, com o exemplo do tema
+function sampleHTML() {
+  const t = THEMES[homeTheme] || THEMES.geral;
+  return `<h2>${esc(t.ask)}</h2><div class="cands">${candHTML('exemplo', { title: t.ex, note: t.exNote }, 0, { tag: 'exemplo' })}</div>`;
+}
 function renderHome(msg) {
   stopRoom(); S.code = null; S.room = null; S.nav++;
   document.querySelectorAll('.rev-ov,.opener,.party').forEach(x => x.remove());
@@ -238,9 +243,9 @@ function renderHome(msg) {
   const recent = getRecent(), trash = getTrash();
   const themeOpts = Object.entries(THEMES).map(([k, t]) => `
     <input type="radio" name="theme" id="th-${k}" value="${k}" ${k === homeTheme ? 'checked' : ''}>
-    <label for="th-${k}">${ico(k, 22)}<span>${esc(t.label)}</span></label>`).join('');
-  const showcase = Object.entries(THEMES).map(([k, t]) => `
-    <button type="button" class="sc" data-theme="${k}" data-act="show-theme" data-v="${k}" aria-pressed="${homeTab === 'create' && k === homeTheme}">${ico(k, 26)}<span>${esc(t.label)}</span></button>`).join('');
+    <label for="th-${k}" class="dress" data-theme="${k}">${ico(k, 20)}<span>${esc(t.label)}</span></label>`).join('');
+  const asks = Object.entries(THEMES).map(([k, t]) => `
+    <button type="button" class="sc dress" data-theme="${k}" data-act="show-theme" data-v="${k}"><span>${esc(t.ask)}</span><small>${esc(t.label)}</small></button>`).join('');
   app.innerHTML = `
   <div class="home-grid" data-tab="${homeTab}"><div class="home-intro">
   <div class="hero">
@@ -249,14 +254,13 @@ function renderHome(msg) {
     <p class="lead">Crie uma sala, cada pessoa indica uma opção (livro, filme, jogo, comida…) e todo mundo vota. O resultado mostra só os totais, nunca quem votou em quê.</p>
     <div id="install"></div>
   </div>
-  <div class="showcase" aria-label="Temas de sala">${showcase}</div>
   </div><div class="home-main">
   ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
-  <div class="tabs" role="tablist">
-    <button role="tab" aria-selected="${homeTab === 'join'}" data-act="tab" data-v="join">Entrar numa sala</button>
-    <button role="tab" aria-selected="${homeTab === 'create'}" data-act="tab" data-v="create">Criar sala</button>
+  <div class="tabs" role="tablist" aria-label="Entrar ou criar">
+    <button role="tab" id="tab-join" aria-controls="home-panel" tabindex="${homeTab === 'join' ? 0 : -1}" aria-selected="${homeTab === 'join'}" data-act="tab" data-v="join">Entrar numa sala</button>
+    <button role="tab" id="tab-create" aria-controls="home-panel" tabindex="${homeTab === 'create' ? 0 : -1}" aria-selected="${homeTab === 'create'}" data-act="tab" data-v="create">Criar sala</button>
   </div>
-  ${homeTab === 'join' ? `
+  <div id="home-panel" role="tabpanel" aria-labelledby="tab-${homeTab}">${homeTab === 'join' ? `
   <form class="box stack" data-form="gojoin" autocomplete="off">
     <label>Código da sala<input id="h-code" class="code" inputmode="text" autocapitalize="characters" placeholder="ABCDE" required></label>
     <button class="btn block">Entrar</button>
@@ -272,12 +276,13 @@ function renderHome(msg) {
     <p class="err" id="c-err" role="alert"></p>
     <button class="btn block">Criar sala</button>
     <p class="small muted">Você vira o host: libera a votação, finaliza e decide os desempates.</p>
-  </form>`}
+  </form>`}</div>
   </div>
   ${recent.length || trash.length ? `<div class="stack recent home-recent" style="margin-top:18px">${recent.length ? '<b>Salas recentes neste aparelho</b>' : ''}
     ${recent.map(r => { const th = THEMES[r.theme] ? r.theme : 'geral'; return `<div class="rrow" data-theme="${th}"><a href="${esc(linkFor(r.code))}" data-act="recent" data-code="${esc(r.code)}"><span class="ri">${ico(th, 20)}</span><span class="rn">${esc(r.name)}</span><span class="rc">${esc(r.code)}</span></a>
       <button class="trash" data-act="recent-trash" data-code="${esc(r.code)}" aria-label="Sair ou apagar a sala ${esc(r.name)}" title="Sair ou apagar">${ico('trash', 20)}</button></div>`; }).join('')}${trashHTML(trash)}</div>` : ''}
-  <footer class="home-foot"><b>Votaí</b>Decide junto, vota em segredo.<br>Sem conta, sem anúncios. Feito pra grupos de amigos.</footer></div>`;
+  ${homeTab === 'join' ? `<section class="mural"><h2>O que o grupo vai decidir?</h2><div class="asks">${asks}</div></section>` : `<section class="sample" id="sample" aria-label="Exemplo de indicação na sala">${sampleHTML()}</section>`}
+  <footer class="home-foot">Sem conta, sem anúncios. Feito pra grupos de amigos.</footer></div>`;
   refreshInstall();
 }
 
@@ -1221,7 +1226,7 @@ addEventListener('appinstalled', () => { installEvt = null; refreshInstall(); to
 function refreshInstall() {
   const el = document.getElementById('install'); if (!el) return;
   const can = !isStandalone() && (installEvt || isIOS());
-  el.innerHTML = can ? `<button class="btn soft block" data-act="install" style="margin-top:14px">📲 Instalar o Votaí no celular</button>` : '';
+  el.innerHTML = can ? `<button class="btn soft block" data-act="install" style="margin-top:14px">Instalar o Votaí no celular</button>` : '';
 }
 function showInfo(title, html) {
   const el = $('#alert');
@@ -2163,7 +2168,7 @@ app.addEventListener('click', e => {
   const act = el.dataset.act;
   if (act === 'tab') { homeTab = el.dataset.v; renderHome(); $('.tabs [aria-selected=true]')?.focus({ preventScroll: true }); return; }
   if (act === 'top') { window.scrollTo({ top: 0 }); return; }
-  if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); $('.sc[aria-pressed=true]')?.focus({ preventScroll: true }); return; }
+  if (act === 'show-theme') { homeTab = 'create'; homeTheme = el.dataset.v; renderHome(); if (innerWidth < 1000) $('.home-main').scrollIntoView(); $('.themes input:checked')?.focus({ preventScroll: true }); return; }
   if (act === 'home') { e.preventDefault(); go(''); return; }
   if (act === 'recent') { e.preventDefault(); go(el.dataset.code); return; }
   if (act === 'trash-restore') { guarded(el, () => trashRestore(el.dataset.code)); return; }
@@ -2252,7 +2257,7 @@ app.addEventListener('click', e => {
 });
 
 app.addEventListener('change', e => {
-  if (e.target.name === 'theme') { homeTheme = e.target.value; applyTheme(homeTheme); const n = $('#c-name'); if (n && THEMES[homeTheme]) n.placeholder = 'Ex.: ' + THEMES[homeTheme].room; }
+  if (e.target.name === 'theme') { homeTheme = e.target.value; applyTheme(homeTheme); const n = $('#c-name'); if (n && THEMES[homeTheme]) n.placeholder = 'Ex.: ' + THEMES[homeTheme].room; const s = $('#sample'); if (s) s.innerHTML = sampleHTML(); }
   if (e.target.id === 'dl-sel') { const c = $('#dl-custom'); if (c) { c.hidden = e.target.value !== 'custom'; if (!c.hidden) { c.min = toLocalInput(new Date()); c.focus(); } } }
 });
 app.addEventListener('input', e => {
@@ -2272,6 +2277,7 @@ app.addEventListener('input', e => {
   }
 });
 app.addEventListener('keydown', e => {
+  if (e.target.matches?.('[role=tab]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); $('.tabs [aria-selected=false]')?.click(); return; }
   const el = e.target.closest?.('[role=button][data-act]');
   if (el && el === e.target && (e.key === 'Enter' || e.key === ' ')) // Enter na sinopse ou no veto, dentro do card, não vota
     { e.preventDefault(); el.click(); }
